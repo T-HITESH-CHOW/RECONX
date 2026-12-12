@@ -102,44 +102,63 @@ async def run_doctor(settings: Settings) -> list[Check]:
     else:
         checks.append(Check("workspace", FAIL, str(workspace.root), "Check directory permissions"))
 
-    database_file = None
+    database_file: Path | None = None
     if settings.database_url.startswith("sqlite:///"):
         database_file = Path(settings.database_url[len("sqlite:///") :])
-    existed_before = database_file is None or database_file.exists()
-    try:
-        check_connection(settings.database_url)
-        current, head = migration_state(settings.database_url)
-        if current and head and current == head:
-            checks.append(Check("database", PASS, f"schema {current[:12]}"))
-        elif current is None and not existed_before:
-            checks.append(
-                Check(
-                    "database",
-                    WARNING,
-                    "database not initialized yet",
-                    "reconx db init",
-                )
+
+    # Doctor is read-only. For SQLite, a missing file must stay missing: connecting
+    # would create it and turn a warning into a side effect.
+    if database_file is not None and not database_file.exists():
+        checks.append(
+            Check(
+                "database",
+                WARNING,
+                "database not initialized yet (no file created)",
+                "reconx db init",
             )
-        elif current is None:
+        )
+    elif database_file is not None and database_file.is_dir():
+        checks.append(
+            Check(
+                "database",
+                FAIL,
+                f"{database_file} is a directory, not a database",
+                "Remove or rename that directory, then run reconx db init",
+            )
+        )
+    else:
+        try:
+            check_connection(settings.database_url)
+            current, head = migration_state(settings.database_url)
+            if current and head and current == head:
+                checks.append(Check("database", PASS, f"schema {current[:12]}"))
+            elif current is None:
+                checks.append(
+                    Check(
+                        "database",
+                        FAIL,
+                        "database exists but has no schema",
+                        "reconx db init",
+                    )
+                )
+            else:
+                checks.append(
+                    Check(
+                        "database",
+                        WARNING,
+                        f"schema {str(current)[:12]} != head {str(head)[:12]}",
+                        "reconx db init",
+                    )
+                )
+        except Exception as exc:  # noqa: BLE001
             checks.append(
                 Check(
                     "database",
                     FAIL,
-                    "database exists but has no schema",
-                    "reconx db init",
+                    redact_text(str(exc))[:160],
+                    "Check the file permissions, or move the file aside and run reconx db init",
                 )
             )
-        else:
-            checks.append(
-                Check(
-                    "database",
-                    WARNING,
-                    f"schema {str(current)[:12]} != head {str(head)[:12]}",
-                    "reconx db init",
-                )
-            )
-    except Exception as exc:  # noqa: BLE001
-        checks.append(Check("database", FAIL, redact_text(str(exc))[:160], "reconx db init"))
 
     try:
         config_dir = Path(__file__).resolve().parents[3] / "config"

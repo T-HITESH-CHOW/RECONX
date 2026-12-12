@@ -3,6 +3,35 @@
 All notable changes are recorded here. Format follows Keep a Changelog. The project is
 pre-1.0, so minor versions may change behaviour.
 
+## [0.1.1] — 2026-12-12
+
+Release-readiness fixes. No feature was removed.
+
+### Fixed
+
+- Doctor is now read-only. It no longer creates the SQLite file when it is missing, so a
+  fresh install reports `WARNING` without side effects. A corrupted file, an inaccessible
+  file or a directory in place of the file reports `FAIL`. A schema revision that is
+  behind the migration head reports `WARNING`.
+- The committed-secret check in CI could never fail: it ended with `|| true`. It is now
+  `tools/ci_security.py`, which fails the job on a match, prints only path, line and rule
+  name, and never prints the value. A tracked `.env` also fails the job.
+- Duplicate Python classifiers in `pyproject.toml` were removed, and Ruff now targets
+  Python 3.12.
+- Setup refuses to overwrite a corrupted database file and reports the failure instead.
+
+### Changed
+
+- CI actions upgraded to `actions/checkout@v6` and `actions/setup-python@v6`, which run on
+  Node 24 instead of the retired Node 20. The workflow grants `contents: read` only.
+- CI adds a package smoke test: the installed `reconx` command and `python -m reconx`.
+- 157 automated tests pass, including new database-lifecycle and security-guard tests.
+
+### Known limits
+
+- Unchanged from 0.1.0: six adapters still lack a live run, OpenRouter has no live
+  completion, Burp and Caido remain mocked, and Windows and macOS were not executed.
+
 ## [0.1.0] — 2026-12-12
 
 First working alpha.

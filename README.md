@@ -78,7 +78,8 @@ python run.py doctor     # checks Python, packages, workspace, database, tools, 
 ```
 
 `doctor` prints `PASS`, `WARNING`, `FAIL` or `OPTIONAL`. A missing optional tool is a
-warning. The command exits non-zero only on a real failure.
+warning, and an uninitialized database is a warning too. `doctor` is read-only: it never
+creates or changes the database. The command exits non-zero only on a real failure.
 
 | File | Purpose |
 | --- | --- |

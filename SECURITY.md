@@ -51,5 +51,8 @@ Out of scope:
 - secrets only in `.env` (mode 600), redacted from logs, never in SQLite
 - active tools and every AI proposal need an operator approval row
 - append-only events, attempts and approvals
+- CI runs `tools/ci_security.py`, which fails on committed secret patterns, on a tracked
+  `.env`, and on unsafe shell calls; it prints only path, line and rule name
+- tests that guard the guard: fake credentials are generated at test time, never stored
 
 Details: [docs/security-model.md](docs/security-model.md).

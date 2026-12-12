@@ -1,7 +1,7 @@
 # RECONX project status
 
 Last updated: 2026-12-12
-Version: 0.1.0 (alpha)
+Version: 0.1.1 (alpha)
 
 This file states exactly what exists, what was tested, and what was not verified. It is
 updated with every meaningful change.
@@ -57,8 +57,20 @@ updated with every meaningful change.
 | Offline demo (`reconx demo`) | done | `tests/integration/test_demo.py` |
 | Scope file support | done | `tests/unit/test_scope_file.py` |
 | Fresh clone install | verified in a new venv: install, doctor, setup, demo | 12 Dec 2026 |
-| Test suite | 134 passed, 0 failed | `pytest` |
+| Doctor database states (fresh, healthy, corrupted, directory, drift, unreadable) | done | `tests/integration/test_doctor_database.py` |
+| CI repository guard (secrets, tracked `.env`, unsafe shell) | done | `tests/security/test_ci_guard.py`, `tools/ci_security.py` |
+| Test suite | 157 passed, 0 failed | `pytest` |
 | Lint and format | clean | `ruff check .`, `ruff format --check .` |
+
+## External tool verification (12 Dec 2026)
+
+Only installed binaries were executed; everything else stays unverified.
+
+| Tool | Version | Command run | Result |
+| --- | --- | --- | --- |
+| subfinder | 2.17.0 | `subfinder -d example.com -json -silent -nc -duc` (reserved domain) | exit 0, 22,671 JSON lines, all parsed, no warnings |
+| ffuf | 2.3.0 | `ffuf -u http://127.0.0.1:8765/FUZZ -w words.txt -mc 200,204,301,302,307,401,403 -of json -o ffuf.json -s` against a local test server | exit 0, 2 matches, URLs and status codes parsed correctly |
+| dnsx, httpx, waymore, katana, gowitness, nuclei | not installed | none | unverified, fixture-tested only |
 
 ## Not verified (honest list)
 
@@ -96,8 +108,8 @@ updated with every meaningful change.
 | --- | --- |
 | Repository | https://github.com/T-HITESH-CHOW/RECONX (public) |
 | Default branch | `main` |
-| Release | `v0.1.0` |
-| CI | GitHub Actions: tests on Python 3.12, 3.13 and 3.14, plus a security job |
+| Release | `v0.1.1` |
+| CI | GitHub Actions: tests on Python 3.12, 3.13 and 3.14, a package smoke test, and a security job that runs `tools/ci_security.py` |
 | Documentation | short `README.md`; detail in `docs/` (`command-reference.md`, `troubleshooting.md`, and the rest) |
 
 ## Next work

@@ -2,11 +2,14 @@
 
 Start with `python run.py doctor`. It prints the failing component and a fix hint.
 Records are `PASS`, `WARNING`, `FAIL` or `OPTIONAL`, and the command exits non-zero only
-on a real failure.
+on a real failure. `doctor` is read-only: it never creates, migrates or changes the
+database.
 
 | Symptom | Action |
 | --- | --- |
-| `doctor` reports `database` as `FAIL` | Run `reconx db init`. A `WARNING` on a fresh install is normal: the database is created on first use. |
+| `doctor` shows `database` as `WARNING` on a fresh install | Normal. No database exists yet and none was created. Run `reconx db init` or `reconx setup`. |
+| `doctor` shows `database` as `FAIL` | The file is corrupted, unreadable, or a directory sits in its place. Move the file aside, then run `reconx db init`. |
+| `doctor` says the schema is behind the head | Run `reconx db init`; it applies the pending migrations and keeps existing rows. |
 | A required Python package is missing | Activate the virtual environment, then `pip install -r requirements.txt`. |
 | A tool is missing | `reconx tools check` prints the official install command for each tool. |
 | `httpx` not detected on Kali | Install `httpx-toolkit`, or set `binary: /usr/bin/httpx-toolkit` in `config/tools.yaml`. |

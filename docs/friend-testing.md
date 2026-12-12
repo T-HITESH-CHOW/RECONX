@@ -27,7 +27,7 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Python 3.11 or newer is required. Check with `python --version`.
+Python 3.12 or newer is required. Check with `python --version`.
 
 ## 2. Check the environment
 

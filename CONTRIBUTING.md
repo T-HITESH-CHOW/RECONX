@@ -60,7 +60,7 @@ binary or a saved fixture; do not add a test that depends on the internet.
 
 ## Code style
 
-- Python 3.11+ syntax, type hints on public functions.
+- Python 3.12+ syntax, type hints on public functions.
 - Line length 100, Ruff defaults plus `E,F,W,I,UP,B`.
 - Small modules with one responsibility; no god modules.
 - Comments explain *why*, not *what*.

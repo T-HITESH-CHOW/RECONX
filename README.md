@@ -61,7 +61,7 @@ Full detail: [docs/architecture.md](docs/architecture.md).
 
 ## Requirements
 
-- Python 3.11 or newer (tested on 3.14)
+- Python 3.12 or newer (tested on 3.12, 3.13 and 3.14)
 - Linux (Kali/Ubuntu recommended) or macOS; Windows is supported with documented limits
 - Optional external tools. RECONX starts without them and reports what is missing.
 - Optional: an OpenRouter API key for the AI operator. Core recon does not need it.

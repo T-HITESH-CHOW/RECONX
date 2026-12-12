@@ -7,7 +7,7 @@ name = "reconx"
 version = "0.1.0"
 description = "AI-assisted reconnaissance and web security assessment framework"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "MIT"
 authors = [{ name = "T-HITESH-CHOW" }]
 keywords = ["security", "reconnaissance", "attack-surface", "bug-bounty", "ai"]
@@ -20,7 +20,8 @@ classifiers = [
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",

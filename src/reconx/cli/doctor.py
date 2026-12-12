@@ -52,12 +52,15 @@ async def run_doctor(settings: Settings) -> list[Check]:
     checks: list[Check] = []
 
     version = sys.version_info
-    if version >= (3, 11):
+    if version >= (3, 12):
         checks.append(Check("python", PASS, f"{platform.python_version()}"))
     else:
         checks.append(
             Check(
-                "python", FAIL, f"{platform.python_version()}", "RECONX needs Python 3.11 or newer"
+                "python",
+                FAIL,
+                f"{platform.python_version()}",
+                "RECONX needs Python 3.12 or newer (networkx 3.7 requires 3.12+)",
             )
         )
 

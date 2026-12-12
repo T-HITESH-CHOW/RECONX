@@ -90,6 +90,16 @@ updated with every meaningful change.
 - The TUI refreshes the whole view every two seconds; very large scans will feel slow.
 - `ffuf` needs a wordlist path in `config/tools.yaml`; it is skipped otherwise.
 
+## Publication
+
+| Item | Value |
+| --- | --- |
+| Repository | https://github.com/T-HITESH-CHOW/RECONX (public) |
+| Default branch | `main` |
+| Release | `v0.1.0` |
+| CI | GitHub Actions: tests on Python 3.12, 3.13 and 3.14, plus a security job |
+| Documentation | short `README.md`; detail in `docs/` (`command-reference.md`, `troubleshooting.md`, and the rest) |
+
 ## Next work
 
 1. Re-test all eight adapters on a machine with the real binaries; add fixture files from

@@ -1,0 +1,22 @@
+# RECONX scope file
+#
+# One rule per line. Blank lines and lines starting with "#" are ignored.
+# A leading "!" marks an exclusion. Exclusions always win.
+#
+# Rules can be:
+#   exact host        example.com        (the apex and all subdomains)
+#   wildcard          *.example.com      (subdomains only, not the apex)
+#   label glob        api-*.example.com
+#   IP address        203.0.113.10
+#   CIDR range        10.10.0.0/24
+#
+# Private and reserved addresses are refused unless a private range is listed
+# here. Use this file for labs only; never list a target you do not own or
+# have written permission to test.
+
+example.com
+*.example.com
+
+# Keep administrative interfaces out of the scan:
+!admin.example.com
+!staging.example.com

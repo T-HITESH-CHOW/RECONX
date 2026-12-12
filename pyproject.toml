@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reconx"
+version = "0.1.0"
+description = "AI-assisted reconnaissance and web security assessment framework"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "T-HITESH-CHOW" }]
+keywords = ["security", "reconnaissance", "attack-surface", "bug-bounty", "ai"]
+dynamic = ["dependencies"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+]
+
+[project.scripts]
+reconx = "reconx.cli.app:main"
+
+[project.optional-dependencies]
+ai = ["langgraph>=1.3,<2.0", "langchain-core>=1.9,<2.0", "openai>=3.0,<4.0"]
+dev = ["pytest>=9.0,<10.0", "pytest-asyncio>=1.5,<2.0", "ruff>=0.17,<1.0"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+reconx = [
+    "config/*.yaml",
+    "database/migrations/*.py",
+    "database/migrations/versions/*.py",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/reconx/cli/**" = ["B008"]
+"tests/**" = ["B011"]

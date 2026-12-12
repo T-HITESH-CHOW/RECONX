@@ -1,0 +1,60 @@
+# External tool configuration (example copy).
+# RECONX reads config/tools.yaml. This file shows the same keys with notes.
+# Change binary paths or disable tools here. RECONX never edits this file.
+
+tools:
+  # Passive subdomain enumeration.
+  subfinder:
+    enabled: true
+    binary: subfinder
+    timeout: 600
+
+  # DNS records and resolution.
+  dnsx:
+    enabled: true
+    binary: dnsx
+    timeout: 600
+
+  # Live hosts and HTTP services.
+  # Kali installs ProjectDiscovery httpx as httpx-toolkit:
+  #   binary: /usr/bin/httpx-toolkit
+  httpx:
+    enabled: true
+    binary: httpx
+    timeout: 600
+
+  # Historical URLs. Output is a URL list, not JSON.
+  waymore:
+    enabled: true
+    binary: waymore
+    timeout: 900
+
+  # Crawling.
+  katana:
+    enabled: true
+    binary: katana
+    timeout: 900
+    options:
+      depth: 2
+
+  # Screenshots. Needs Chrome or Chromium.
+  gowitness:
+    enabled: true
+    binary: gowitness
+    timeout: 900
+
+  # Active content discovery. Needs an approval and a wordlist.
+  ffuf:
+    enabled: false
+    binary: ffuf
+    timeout: 900
+    options:
+      wordlist: null
+
+  # Active template checks. Needs an approval.
+  nuclei:
+    enabled: false
+    binary: nuclei
+    timeout: 1800
+    options:
+      severity: low,medium,high,critical

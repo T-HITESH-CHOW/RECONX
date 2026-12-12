@@ -1,0 +1,29 @@
+# RECONX default configuration.
+# Copy or edit this file. Environment variables with the RECONX_ prefix override it.
+
+app:
+  # null = platform default data directory
+  #   Linux:   $XDG_DATA_HOME/reconx or ~/.local/share/reconx
+  #   macOS:   ~/Library/Application Support/reconx
+  #   Windows: %APPDATA%\reconx
+  workspace: null
+  log_level: INFO
+  log_format: console   # console | json
+
+database:
+  # null = <workspace>/reconx.db
+  url: null
+  busy_timeout_ms: 30000
+
+execution:
+  default_timeout: 600
+  max_concurrency: 4
+  max_output_bytes: 33554432   # 32 MiB per tool run
+  max_output_lines: 200000
+  poll_interval: 0.5
+
+rate_limit:
+  requests_per_second: 5.0
+
+retention:
+  artifact_days: 30

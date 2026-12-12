@@ -1,0 +1,49 @@
+# External tool configuration.
+# Change binary paths or disable tools here. RECONX never edits this file.
+
+tools:
+  subfinder:
+    enabled: true
+    binary: subfinder
+    timeout: 600
+
+  dnsx:
+    enabled: true
+    binary: dnsx
+    timeout: 600
+
+  httpx:
+    enabled: true
+    binary: httpx          # Kali uses: httpx-toolkit
+    timeout: 600
+
+  waymore:
+    enabled: true
+    binary: waymore
+    timeout: 900
+
+  katana:
+    enabled: true
+    binary: katana
+    timeout: 900
+    options:
+      depth: 2
+
+  gowitness:
+    enabled: true
+    binary: gowitness
+    timeout: 900
+
+  ffuf:
+    enabled: false
+    binary: ffuf
+    timeout: 900
+    options:
+      wordlist: null       # required: path to a wordlist
+
+  nuclei:
+    enabled: false
+    binary: nuclei
+    timeout: 1800
+    options:
+      severity: low,medium,high,critical

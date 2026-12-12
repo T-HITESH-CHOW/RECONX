@@ -1,0 +1,8 @@
+# Development and test dependencies.
+# Install with:  pip install -r requirements-dev.txt
+-r requirements.txt
+-r requirements-ai.txt
+pytest>=9.0,<10.0
+pytest-asyncio>=1.5,<2.0
+respx>=0.22,<1.0
+ruff>=0.17,<1.0

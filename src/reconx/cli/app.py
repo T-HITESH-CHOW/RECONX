@@ -1,0 +1,748 @@
+"""RECONX command line interface."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from reconx import __version__
+from reconx.ai.config import load_ai_settings, update_env_file
+from reconx.config.paths import project_root
+from reconx.config.settings import Settings, load_settings
+from reconx.core.enums import (
+    ApprovalStatus,
+    EventType,
+    ScanStatus,
+)
+from reconx.core.errors import ConfigError, DatabaseError, ScopeError
+from reconx.core.events import Emitter
+from reconx.database import repositories as repo
+from reconx.database.session import init_db
+from reconx.scope.models import Scope
+from reconx.visualization.render import render_execution_graph, render_surface_tree
+from reconx.visualization.timeline import render_timeline
+
+console = Console()
+app = typer.Typer(
+    add_completion=False,
+    no_args_is_help=False,
+    invoke_without_command=True,
+    rich_markup_mode="rich",
+    help="RECONX — authorized reconnaissance and web security assessment.",
+)
+config_app = typer.Typer(help="Show or locate configuration.")
+db_app = typer.Typer(help="Database management.")
+tools_app = typer.Typer(help="External tool status.")
+ai_app = typer.Typer(help="AI operator settings.")
+scan_app = typer.Typer(help="Create and control scans.")
+approvals_app = typer.Typer(help="Review operator approvals.")
+graph_app = typer.Typer(help="Show execution and attack-surface graphs.")
+report_app = typer.Typer(help="Generate reports from stored evidence.")
+integrations_app = typer.Typer(help="Burp Suite and Caido integration.")
+
+for name, sub in (
+    ("config", config_app),
+    ("db", db_app),
+    ("tools", tools_app),
+    ("ai", ai_app),
+    ("scan", scan_app),
+    ("approvals", approvals_app),
+    ("graph", graph_app),
+    ("report", report_app),
+    ("integrations", integrations_app),
+):
+    app.add_typer(sub, name=name)
+
+
+# --------------------------------------------------------------------- helpers
+
+
+def _settings(config: str | None) -> Settings:
+    try:
+        return load_settings(config)
+    except ConfigError as exc:
+        console.print(f"[red]Configuration error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+
+
+def _ensure_database(settings: Settings) -> None:
+    try:
+        init_db(settings.database_url)
+    except DatabaseError as exc:
+        console.print(f"[red]Database error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+
+
+def _resolve_scan(settings: Settings, scan_id: str):
+    scan = repo.find_scan(settings.database_url, scan_id)
+    if scan is None:
+        console.print(f"[red]Scan not found:[/red] {scan_id}")
+        raise typer.Exit(2)
+    return scan
+
+
+def _emit(settings: Settings, scan_id: str, event_type: EventType, **payload) -> None:
+    Emitter(settings.database_url, scan_id).emit(event_type, **payload)
+
+
+# ------------------------------------------------------------------ root command
+
+
+@app.callback()
+def root(
+    ctx: typer.Context,
+    version: bool = typer.Option(False, "--version", "-V", help="Show the version and exit."),
+    config: str = typer.Option(None, "--config", help="Path to a config YAML file."),
+) -> None:
+    """Start the TUI when no subcommand is given."""
+    if version:
+        console.print(f"RECONX {__version__}")
+        raise typer.Exit()
+    ctx.obj = {"config": config}
+    if ctx.invoked_subcommand is None:
+        settings = _settings(config)
+        if not sys.stdin.isatty():
+            console.print(ctx.get_help())
+            raise typer.Exit()
+        _launch_tui(settings)
+
+
+def _launch_tui(settings: Settings) -> None:
+    _ensure_database(settings)
+    from reconx.tui.app import run_tui
+
+    run_tui(settings)
+
+
+# ------------------------------------------------------------------------- setup
+
+
+@app.command()
+def setup(
+    non_interactive: bool = typer.Option(False, "--non-interactive", help="Use current settings."),
+) -> None:
+    """Run the first-time setup wizard."""
+    from reconx.cli.setup_wizard import run_setup
+
+    settings = _settings(None)
+    code = run_setup(settings, interactive=not non_interactive)
+    raise typer.Exit(code)
+
+
+@app.command()
+def demo(
+    workspace: str = typer.Option(
+        None, "--workspace", help="Keep the demo in this directory instead of a temp directory."
+    ),
+) -> None:
+    """Run an offline demonstration with fixture tools. No network traffic."""
+    from reconx.demo import demo_ok, run_demo
+
+    console.print(
+        "[bold]Offline demo[/bold] — fixture tools, synthetic results, no network traffic.\n"
+    )
+    with console.status("running the pipeline ..."):
+        result = run_demo(Path(workspace) if workspace else None)
+    console.print(f"scan:    {result['scan_id']}")
+    console.print(f"status:  {result['status']}")
+    counts = result["counts"]
+    console.print(
+        f"assets: {counts['assets']}  endpoints: {counts['endpoints']}  events: {counts['events']}"
+    )
+    console.print("\n[bold]Execution graph[/bold]")
+    console.print(result["execution_graph"], markup=False, highlight=False)
+    console.print("\n[bold]Attack surface[/bold]")
+    console.print(result["surface_graph"], markup=False, highlight=False)
+    console.print("\n[bold]Timeline (last events)[/bold]")
+    console.print(result["timeline"], markup=False, highlight=False)
+    console.print("\n[bold]Reports[/bold]")
+    for kind, path in result["reports"].items():
+        console.print(f"  {kind}: {path}")
+    console.print(f"\nworkspace: {result['workspace']}")
+    console.print(
+        "\n[yellow]The demo uses fixture tools. The discovered data is synthetic and "
+        "no target was contacted.[/yellow]"
+    )
+    if not demo_ok(result):
+        raise typer.Exit(1)
+
+
+@app.command()
+def doctor(
+    config: str = typer.Option(None, "--config", help="Path to a config YAML file."),
+) -> None:
+    """Check the environment, database, tools and AI configuration."""
+    from reconx.cli.doctor import render_checks, run_doctor
+
+    settings = _settings(config)
+    checks = asyncio.run(run_doctor(settings))
+    render_checks(checks, console)
+    if any(check.failed for check in checks):
+        raise typer.Exit(1)
+
+
+# ------------------------------------------------------------------------ config
+
+
+@config_app.command("show")
+def config_show(config: str = typer.Option(None, "--config")) -> None:
+    """Print the resolved configuration (secrets are hidden)."""
+    settings = _settings(config)
+    console.print_json(json.dumps(settings.public_dict(), indent=2, default=str))
+    console.print(f"\nresolved workspace: {settings.workspace.root}")
+    console.print(f"resolved database:  {settings.database_url}")
+
+
+@config_app.command("path")
+def config_path(config: str = typer.Option(None, "--config")) -> None:
+    """Print the configuration file in use."""
+    from reconx.config.settings import find_config_file
+
+    path = find_config_file(config)
+    console.print(str(path) if path else "using built-in defaults")
+
+
+# ---------------------------------------------------------------------- database
+
+
+@db_app.command("init")
+def db_init(config: str = typer.Option(None, "--config")) -> None:
+    """Create the workspace and run database migrations."""
+    settings = _settings(config)
+    settings.workspace.ensure()
+    _ensure_database(settings)
+    console.print(f"[green]Database ready:[/green] {settings.database_url}")
+
+
+@db_app.command("status")
+def db_status(config: str = typer.Option(None, "--config")) -> None:
+    """Show the schema revision and row counts."""
+    from reconx.database.session import migration_state
+
+    settings = _settings(config)
+    current, head = migration_state(settings.database_url)
+    console.print(f"database: {settings.database_url}")
+    console.print(f"schema:   {current or 'none'} (head {head or 'none'})")
+    scans = repo.list_scans(settings.database_url, limit=1000)
+    console.print(f"scans:    {len(scans)}")
+
+
+# ------------------------------------------------------------------------- tools
+
+
+@tools_app.command("list")
+def tools_list(config: str = typer.Option(None, "--config")) -> None:
+    """List known tools, their status and enabled state."""
+    from reconx.core.runner import Runner
+    from reconx.tools.registry import SPECS, load_tool_settings
+
+    _settings(config)
+    settings_map = load_tool_settings(project_root() / "config" / "tools.yaml")
+    runner = Runner()
+
+    async def probe_all():
+        return {name: await runner.probe(spec) for name, spec in SPECS.items()}
+
+    infos = asyncio.run(probe_all())
+    table = Table(title="Tools", pad_edge=False)
+    table.add_column("Tool", no_wrap=True)
+    table.add_column("Enabled")
+    table.add_column("Installed")
+    table.add_column("Version")
+    table.add_column("Path")
+    table.add_column("Approval")
+    for name, info in infos.items():
+        enabled = settings_map[name].enabled if name in settings_map else True
+        table.add_row(
+            name,
+            "yes" if enabled else "no",
+            "yes" if info.available and not info.error else "no",
+            info.version or "-",
+            info.binary or (info.error or "-"),
+            "required" if info.requires_approval else "-",
+        )
+    console.print(table)
+
+
+@tools_app.command("check")
+def tools_check(config: str = typer.Option(None, "--config")) -> None:
+    """Check tool availability and print install guidance."""
+    from reconx.core.runner import Runner
+    from reconx.tools.registry import SPECS
+
+    runner = Runner()
+
+    async def probe_all():
+        return {name: await runner.probe(spec) for name, spec in SPECS.items()}
+
+    infos = asyncio.run(probe_all())
+    missing = 0
+    for name, info in infos.items():
+        if info.available and not info.error:
+            console.print(f"[green]ok[/green]      {name} {info.version} ({info.binary})")
+        else:
+            missing += 1
+            spec = SPECS[name]
+            console.print(f"[yellow]missing[/yellow] {name}: {info.error}")
+            console.print(f"          {spec.install_hint}")
+            console.print(f"          {spec.install_url}")
+    if missing:
+        console.print(f"\n{missing} tool(s) are not usable. Core RECONX still runs.")
+    else:
+        console.print("\nAll tools are available.")
+
+
+# ---------------------------------------------------------------------------- ai
+
+
+@ai_app.command("test")
+def ai_test() -> None:
+    """Test the OpenRouter connection with the configured key."""
+    from reconx.ai.provider import AIError, OpenRouterClient
+
+    settings = load_ai_settings()
+    console.print(f"AI enabled: {settings.enabled}")
+    console.print(f"model:      {settings.model or '(not set)'}")
+    console.print(f"key:        {settings.public_dict()['api_key'] or '(not set)'}")
+    if not settings.configured:
+        console.print("[red]AI is not configured.[/red] Run: reconx setup")
+        raise typer.Exit(2)
+    try:
+        result = OpenRouterClient(settings).test_connection()
+    except AIError as exc:
+        console.print(f"[red]FAIL[/red] {exc}")
+        raise typer.Exit(1) from exc
+    console.print(f"[green]Connected.[/green] {result}")
+
+
+@ai_app.command("enable")
+def ai_enable() -> None:
+    """Enable the AI operator (requires a configured key and model)."""
+    settings = load_ai_settings()
+    if not settings.configured:
+        console.print("[red]Set OPENROUTER_API_KEY and OPENROUTER_MODEL first.[/red]")
+        raise typer.Exit(2)
+    update_env_file({"AI_ENABLED": "true"})
+    console.print("[green]AI enabled.[/green]")
+
+
+@ai_app.command("disable")
+def ai_disable() -> None:
+    """Disable the AI operator. Core reconnaissance keeps working."""
+    update_env_file({"AI_ENABLED": "false"})
+    console.print("AI disabled.")
+
+
+@ai_app.command("status")
+def ai_status() -> None:
+    """Show the AI configuration without secrets."""
+    settings = load_ai_settings()
+    console.print_json(json.dumps(settings.public_dict(), indent=2))
+
+
+# -------------------------------------------------------------------------- scans
+
+
+@scan_app.command("init")
+def scan_init(
+    target: str = typer.Argument(..., help="Authorized domain, URL, IP or CIDR."),
+    scope_extra: list[str] = typer.Option([], "--scope", help="Extra include rule (repeatable)."),
+    scope_file: str = typer.Option(
+        None, "--scope-file", help="Text file with include/exclude rules (see examples/scope.txt)."
+    ),
+    exclude: list[str] = typer.Option([], "--exclude", help="Exclude rule (repeatable)."),
+    note: str = typer.Option("", "--note", help="Authorization reference, e.g. ticket id."),
+    allow_private: bool = typer.Option(
+        False, "--allow-private", help="Allow private/reserved target addresses (lab only)."
+    ),
+    no_dns_check: bool = typer.Option(False, "--no-dns-check", help="Skip DNS resolution check."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Confirm authorization non-interactively."),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Create a scan for an authorized target."""
+    settings = _settings(config)
+    _ensure_database(settings)
+
+    if not yes:
+        if not sys.stdin.isatty():
+            console.print("[red]Authorization confirmation required.[/red] Pass --yes.")
+            raise typer.Exit(2)
+        console.print(
+            "RECONX sends traffic to the target. Only continue if you have written permission."
+        )
+        answer = typer.prompt("Type 'yes' to confirm you are authorized")
+        if answer.strip().lower() != "yes":
+            console.print("Aborted.")
+            raise typer.Exit(2)
+    if not note:
+        note = (
+            typer.prompt("Authorization reference (optional)", default="")
+            if sys.stdin.isatty()
+            else ""
+        )
+
+    includes = [target, *scope_extra]
+    excludes = list(exclude)
+    if scope_file:
+        from reconx.scope.file import load_scope_file
+
+        try:
+            file_includes, file_excludes = load_scope_file(scope_file)
+        except ScopeError as exc:
+            console.print(f"[red]Scope file error:[/red] {exc}")
+            raise typer.Exit(2) from exc
+        includes = [*includes, *file_includes]
+        excludes = [*excludes, *file_excludes]
+    try:
+        scope = Scope.from_rules(includes, excludes, allow_private=allow_private or None)
+        host = scope.check_target(target)
+        if no_dns_check:
+            host = target
+    except ScopeError as exc:
+        console.print(f"[red]Scope error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+
+    scan = repo.create_scan(
+        settings.database_url,
+        target=host,
+        target_type=scope.target_type(target),
+        scope=scope.to_dict(),
+        options={"authorization_note": note},
+        authorization_note=note or "operator confirmed authorization",
+    )
+    Emitter(settings.database_url, scan.id).emit(
+        EventType.SCAN_CREATED, target=scan.target, scope=scope.to_dict()
+    )
+    console.print(f"[green]Scan created:[/green] {scan.id}")
+    console.print(f"target: {scan.target}")
+    console.print(f"scope:  {', '.join(scope.rules.includes)}")
+    if scope.rules.excludes:
+        console.print(f"exclude: {', '.join(scope.rules.excludes)}")
+    console.print(f"\nNext: reconx scan start {scan.id}")
+
+
+@scan_app.command("list")
+def scan_list(config: str = typer.Option(None, "--config")) -> None:
+    """List scans."""
+    settings = _settings(config)
+    _ensure_database(settings)
+    scans = repo.list_scans(settings.database_url)
+    if not scans:
+        console.print("No scans yet. Run: reconx scan init <target>")
+        return
+    table = Table(pad_edge=False)
+    table.add_column("Scan ID", no_wrap=True)
+    table.add_column("Target")
+    table.add_column("Status")
+    table.add_column("Created")
+    for scan in scans:
+        table.add_row(
+            scan.id,
+            scan.target,
+            scan.status,
+            scan.created_at.strftime("%Y-%m-%d %H:%M") if scan.created_at else "-",
+        )
+    console.print(table)
+
+
+@scan_app.command("start")
+def scan_start(
+    scan_id: str = typer.Argument(...),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Run a scan. Safe to re-run: completed stages are skipped."""
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    if scan.status == ScanStatus.RUNNING:
+        console.print("[yellow]This scan is already running.[/yellow]")
+        raise typer.Exit(2)
+    from reconx.core.orchestrator import run_scan
+
+    console.print(f"Running scan {scan.id} on {scan.target} ...")
+    final = asyncio.run(run_scan(settings, scan.id))
+    counts = repo.scan_counts(settings.database_url, scan.id)
+    console.print(f"\nstatus: {final}")
+    console.print(
+        f"assets: {counts['assets']}  endpoints: {counts['endpoints']}  "
+        f"findings: {counts['findings']}  events: {counts['events']}"
+    )
+    pending = repo.list_approvals(settings.database_url, scan.id, ApprovalStatus.PENDING)
+    if pending:
+        console.print(f"\n[yellow]{len(pending)} approval(s) waiting:[/yellow]")
+        for approval in pending:
+            console.print(f"  {approval.id}  {approval.kind:<14} {approval.title}")
+
+
+@scan_app.command("status")
+def scan_status(
+    scan_id: str = typer.Argument(...),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Show scan state, execution history and counts."""
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    counts = repo.scan_counts(settings.database_url, scan.id)
+    console.print(f"scan:    {scan.id}")
+    console.print(f"target:  {scan.target}")
+    console.print(f"status:  {scan.status}")
+    console.print(f"created: {scan.created_at}")
+    console.print(
+        f"assets: {counts['assets']}  endpoints: {counts['endpoints']}  "
+        f"findings: {counts['findings']}  approvals pending: {counts['approvals_pending']}"
+    )
+    executions = repo.list_executions(settings.database_url, scan.id)
+    if executions:
+        table = Table(title="Executions", pad_edge=False)
+        table.add_column("Execution", no_wrap=True)
+        table.add_column("Tool")
+        table.add_column("Status")
+        table.add_column("Attempts")
+        table.add_column("Error")
+        for execution in executions:
+            attempts = repo.list_attempts(settings.database_url, execution.id)
+            table.add_row(
+                execution.id,
+                execution.adapter,
+                execution.status,
+                str(len(attempts)),
+                (execution.error or "-")[:60],
+            )
+        console.print(table)
+    pending = repo.list_approvals(settings.database_url, scan.id, ApprovalStatus.PENDING)
+    if pending:
+        console.print("\n[yellow]Pending approvals[/yellow]")
+        for approval in pending:
+            console.print(f"  {approval.id}  {approval.title}")
+
+
+def _scan_control(scan_id: str, config: str | None, status: ScanStatus, event: EventType) -> None:
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    if scan.status in {ScanStatus.COMPLETED, ScanStatus.CANCELLED}:
+        console.print(f"[yellow]Scan already {scan.status}.[/yellow]")
+        raise typer.Exit(2)
+    repo.set_scan_status(settings.database_url, scan.id, status)
+    _emit(settings, scan.id, event)
+    console.print(f"{scan.id}: {status}")
+
+
+@scan_app.command("pause")
+def scan_pause(scan_id: str, config: str = typer.Option(None, "--config")) -> None:
+    """Pause after the current tool finishes."""
+    _scan_control(scan_id, config, ScanStatus.PAUSED, EventType.SCAN_PAUSED)
+
+
+@scan_app.command("resume")
+def scan_resume(scan_id: str, config: str = typer.Option(None, "--config")) -> None:
+    """Resume a paused or approval-waiting scan."""
+    _scan_control(scan_id, config, ScanStatus.RUNNING, EventType.SCAN_RESUMED)
+
+
+@scan_app.command("cancel")
+def scan_cancel(scan_id: str, config: str = typer.Option(None, "--config")) -> None:
+    """Cancel a scan and terminate a running tool."""
+    _scan_control(scan_id, config, ScanStatus.CANCELLED, EventType.SCAN_CANCELLED)
+
+
+@scan_app.command("retry")
+def scan_retry(
+    scan_id: str = typer.Argument(...),
+    execution_id: str = typer.Argument(...),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Retry one execution. Needs an approved retry request."""
+    from reconx.core.orchestrator import request_retry, retry_execution
+
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    execution = repo.get_execution(settings.database_url, execution_id)
+    if execution is None:
+        console.print(f"[red]Execution not found:[/red] {execution_id}")
+        raise typer.Exit(2)
+    try:
+        report = retry_execution(settings, scan.id, execution.id)
+    except PermissionError as exc:
+        approval_id = request_retry(settings, scan.id, execution.id)
+        _emit(settings, scan.id, EventType.APPROVAL_REQUIRED, approval_id=approval_id)
+        console.print(f"[yellow]{exc}[/yellow]")
+        console.print(f"Approval created: {approval_id}")
+        console.print(f"  reconx approvals approve {approval_id}")
+        raise typer.Exit(1) from exc
+    console.print(f"retry result: {report.status}")
+    if report.error:
+        console.print(f"error: {report.error}")
+
+
+# ---------------------------------------------------------------------- approvals
+
+
+@approvals_app.command("list")
+def approvals_list(
+    scan_id: str = typer.Argument(...), config: str = typer.Option(None, "--config")
+) -> None:
+    """List approvals for a scan."""
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    approvals = repo.list_approvals(settings.database_url, scan.id)
+    if not approvals:
+        console.print("No approvals for this scan.")
+        return
+    table = Table(pad_edge=False)
+    table.add_column("Approval", no_wrap=True)
+    table.add_column("Kind")
+    table.add_column("Title")
+    table.add_column("Status")
+    for approval in approvals:
+        table.add_row(approval.id, approval.kind, approval.title, approval.status)
+    console.print(table)
+
+
+def _decide(approval_id: str, status: ApprovalStatus, note: str | None) -> None:
+    settings = _settings(None)
+    _ensure_database(settings)
+    approval = repo.get_approval(settings.database_url, approval_id)
+    if approval is None:
+        console.print(f"[red]Approval not found:[/red] {approval_id}")
+        raise typer.Exit(2)
+    if not repo.decide_approval(settings.database_url, approval_id, status, note=note):
+        console.print("[yellow]This approval is no longer pending.[/yellow]")
+        raise typer.Exit(2)
+    event = (
+        EventType.APPROVAL_GRANTED
+        if status in {ApprovalStatus.APPROVED, ApprovalStatus.MODIFIED}
+        else EventType.APPROVAL_REJECTED
+    )
+    Emitter(settings.database_url, approval.scan_id).emit(
+        event, approval_id=approval_id, kind=approval.kind
+    )
+    console.print(f"{approval_id}: {status}")
+    if status in {ApprovalStatus.APPROVED, ApprovalStatus.MODIFIED}:
+        console.print(f"Next: reconx scan start {approval.scan_id}")
+
+
+@approvals_app.command("approve")
+def approvals_approve(approval_id: str, note: str = typer.Option(None, "--note")) -> None:
+    """Approve a proposal or retry."""
+    _decide(approval_id, ApprovalStatus.APPROVED, note)
+
+
+@approvals_app.command("reject")
+def approvals_reject(approval_id: str, note: str = typer.Option(None, "--note")) -> None:
+    """Reject a proposal or retry."""
+    _decide(approval_id, ApprovalStatus.REJECTED, note)
+
+
+# ------------------------------------------------------------------------- graphs
+
+
+@graph_app.command("show")
+def graph_show(
+    scan_id: str = typer.Argument(...),
+    surface: bool = typer.Option(False, "--surface", help="Show the attack-surface graph."),
+    timeline: bool = typer.Option(False, "--timeline", help="Show the event timeline."),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Show the execution graph (default), attack surface or timeline."""
+    from reconx.graph.attack_surface import build_attack_surface
+    from reconx.graph.execution import build_execution_graph
+
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    if surface:
+        graph = build_attack_surface(settings.database_url, scan.id)
+        console.print(render_surface_tree(graph), markup=False, highlight=False)
+    elif timeline:
+        events = repo.list_events(settings.database_url, scan.id, limit=500)
+        console.print(render_timeline(events), markup=False, highlight=False)
+    else:
+        graph = build_execution_graph(settings.database_url, scan.id)
+        console.print(render_execution_graph(graph), markup=False, highlight=False)
+
+
+# ------------------------------------------------------------------------ reports
+
+
+@report_app.command("generate")
+def report_generate(
+    scan_id: str = typer.Argument(...),
+    fmt: str = typer.Option("both", "--format", help="md, html or both"),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Generate Markdown and HTML reports from stored evidence."""
+    from reconx.reporting.generator import generate_report
+
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    if fmt not in {"md", "html", "both"}:
+        console.print("[red]--format must be md, html or both[/red]")
+        raise typer.Exit(2)
+    outputs = generate_report(settings, scan.id, fmt)
+    for kind, path in outputs.items():
+        console.print(f"{kind}: {path}")
+
+
+# -------------------------------------------------------------------- integrations
+
+
+@integrations_app.command("status")
+def integrations_status(
+    burp_url: str = typer.Option(None, "--burp-url", envvar="BURP_REST_URL"),
+    burp_key: str = typer.Option(None, "--burp-key", envvar="BURP_API_KEY"),
+    caido_url: str = typer.Option(None, "--caido-url", envvar="CAIDO_URL"),
+    caido_token: str = typer.Option(None, "--caido-token", envvar="CAIDO_TOKEN"),
+) -> None:
+    """Check Burp Suite REST API and Caido GraphQL availability."""
+    from reconx.integrations.burp.client import BurpClient
+    from reconx.integrations.caido.client import CaidoClient
+
+    burp = BurpClient(burp_url or "http://127.0.0.1:1337", burp_key or "")
+    result = burp.health()
+    console.print(f"burp:  {'ok' if result['ok'] else 'unavailable'} — {result['detail']}")
+    caido = CaidoClient(caido_url or "http://127.0.0.1:8080", caido_token or "")
+    result = caido.health()
+    console.print(f"caido: {'ok' if result['ok'] else 'unavailable'} — {result['detail']}")
+
+
+@integrations_app.command("export")
+def integrations_export(
+    scan_id: str = typer.Argument(...),
+    target: str = typer.Option("both", "--target", help="burp, caido or both"),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Export in-scope URLs for import into Burp Suite or Caido."""
+    from reconx.integrations.export import export_urls
+
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    outputs = export_urls(settings, scan.id, target)
+    for path in outputs:
+        console.print(f"wrote {path}")
+
+
+@app.command("tui")
+def tui_command(config: str = typer.Option(None, "--config")) -> None:
+    """Open the terminal interface."""
+    settings = _settings(config)
+    _launch_tui(settings)
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,10 @@
+# AI model settings.
+# Any OpenRouter model id works. These are examples, not requirements.
+# The model is selected with OPENROUTER_MODEL or `reconx ai set-model`.
+
+default_model: null
+
+# Examples of valid OpenRouter model ids (verify current ids on openrouter.ai/models):
+examples:
+  - id: null
+    note: "Set the model you have access to. RECONX has no preferred model."

@@ -1,0 +1,35 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# RECONX local state
+*.db
+*.db-wal
+*.db-shm
+reconx_data/
+workspace/
+artifacts/
+screenshots/
+reports/
+logs/
+tmp/
+reconic_output/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

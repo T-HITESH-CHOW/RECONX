@@ -23,7 +23,7 @@ htmlcov/
 reconx_data/
 workspace/
 artifacts/
-screenshots/
+/screenshots/
 reports/
 logs/
 tmp/

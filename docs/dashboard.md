@@ -28,12 +28,15 @@ configured, `ai · off` otherwise. It never shows the key.
 
 - **Overview** — counts, pipeline with durations, findings by severity, operator
   controls.
-- **Attack Surface** — nodes for the target, subdomains, IPs, services,
-  technologies, endpoints and findings; edges only from stored relations.
-  Search, filter, pan, zoom, fit, minimap, legend, and export the visible graph
-  as JSON. Click a node to see its stored fields.
-- **Execution Graph** — workflow nodes, statuses and dependencies.
-- **Live Activity** — the event stream, in order, without duplicates.
+- **Attack Surface** — 3D orbital graph of the target, subdomains, IPs, services,
+  technologies, endpoints and findings; edges only from stored relations. Drag to
+  orbit, right-drag to pan, wheel to zoom, drag nodes, double-click to focus a
+  neighbourhood, search, filter, fit, reset and export as JSON. A 2D switch uses the
+  original SVG renderer. Click a node to see its stored fields.
+- **Execution Graph** — a 3D workflow orbit with persisted statuses and dependencies,
+  plus the accessible stage list.
+- **Live Activity** — a live 3D surface and the event stream, in order, without
+  duplicates.
 - **Findings**, **Assets**, **Evidence** — stored findings, host-like assets and
   every artifact with its size and SHA-256.
 - **Approvals** — pending proposals can be approved or rejected from the page.
@@ -74,12 +77,14 @@ or refreshed. A scan selector in the header switches between stored scans.
 
 - The live stream polls the database once a second. It is not a publish and
   subscribe bus.
-- The graph is laid out by rings from the target. Very large scans can exceed
-  the 1,500 node limit.
+- The 3D graph uses a force simulation with instanced spheres, a 2D SVG fallback, a
+  reduced-motion switch and HTML labels. Large scans can exceed the 1,500 node limit.
+- The 3D renderer needs WebGL. Without it, or after pressing the 3D/2D button, the SVG
+  graph is used.
 - Report preview shows the first 200,000 characters.
-- The dashboard was checked in a headless browser on 13 Dec 2026 with a demo
-  scan and with a real local-lab scan: every view, node selection, search, fit,
-  reset, minimap, approval, report preview and the 900 px layout. Screenshots
-  were temporary and are not committed.
+- The dashboard was checked in Chromium on 13 Dec 2026 with a demo scan and with
+  real local-lab scan data: every view, selection, search, zoom, orbit, node drag,
+  reconnect, reduced motion and the no-WebGL fallback. Screenshots are in
+  `docs/screenshots/` and are used by the README.
 - The tests cover the API, the websocket snapshot, the token guard, evidence
   listing, report indexing and the approval path.

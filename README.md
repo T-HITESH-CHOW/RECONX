@@ -1,222 +1,609 @@
 # RECONX
 
-AI-assisted reconnaissance for authorized security testing: one scope-checked
-pipeline, stored history, and human approval for every active step.
+[![CI](https://github.com/T-HITESH-CHOW/RECONX/actions/workflows/ci.yml/badge.svg)](https://github.com/T-HITESH-CHOW/RECONX/actions/workflows/ci.yml)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB)
+![License MIT](https://img.shields.io/badge/license-MIT-2f6f9f)
+![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-4b8bad)
 
-> ### Authorized and educational use only
->
-> RECONX is for education, research and security testing that you have **written
-> permission** to perform. You are responsible for your targets and your actions.
-> Do not use RECONX against a system you do not own or have no written authorization
-> to test. The built-in tools send real traffic to the target. Unauthorized use can
-> break the law.
->
-> RECONX has no exploitation, evasion or credential-attack features, and it refuses
-> private and reserved addresses unless the scope says otherwise.
+RECONX is a local, scope-checked reconnaissance and web-security assessment framework for
+authorized testing. One command runs the enabled stages, stores every result, writes
+reports, and shows the live attack surface in an interactive 3D dashboard. Active
+stages and every AI proposal wait for a human decision.
 
-## Features
+> **Authorized use only.** Use RECONX only on systems you own or have written permission
+> to test. The tools send real traffic. You are responsible for your targets, your scope
+> and the law. RECONX has no exploitation, credential attacks, evasion or scope bypass.
 
-- **Scope enforcement** on every tool run, every parsed asset and every AI proposal.
-- **Eight tool adapters** behind one registry, with tool detection and install hints.
-- **Full history** of scans, executions, attempts, assets, endpoints, findings and
-  evidence in SQLite. Retries never overwrite earlier results.
-- **Human control**: approve, reject, pause, resume and cancel. `ffuf` and `nuclei`
-  always need approval.
-- **Three terminal views** (execution graph, attack surface, timeline), a local
-  browser dashboard with a live attack-surface graph, and Markdown/HTML reports.
-- **Optional AI operator** on OpenRouter, off by default, limited to an allowlist of
-  tools and checked proposals.
+**Release status:** v0.3.0 (alpha). The core workflow, CLI, dashboard and both graph
+engines are implemented and tested. Live OpenRouter completion is **not verified** in
+this environment because no API key was available. See
+[Testing and verification](#testing-and-verification).
 
-## Supported tools and integrations
+## Why RECONX
 
-| Tool | Purpose | Approval |
+Most recon setups are a folder of scripts, a loose target list and a spreadsheet. RECONX
+puts the same pipeline behind one scope model and one database:
+
+- **Scope is enforced in code** before a tool runs, before a result is stored and before
+  an approved AI proposal executes.
+- **Every action is recorded**: scans, executions, attempts, assets, relations,
+  endpoints, findings, approvals, events and evidence with SHA-256 hashes.
+- **Active tools never run silently.** `ffuf`, `nuclei`, retries and AI proposals need an
+  approval row. Pause, resume and cancel work across processes.
+- **Reports and the dashboard read stored rows only.** No simulated progress, no demo
+  nodes in the live views.
+
+## Key features
+
+| Area | What exists |
+| --- | --- |
+| Recon pipeline | subfinder, dnsx, httpx, waymore, katana, gowitness, ffuf, nuclei behind one registry |
+| Scope engine | exact hosts, wildcards, label globs, IPs, CIDR, exclusions, DNS safety checks |
+| Persistence | SQLite with migrations; full scan, execution and attempt history |
+| Human control | approvals, pause, resume, cancel, retry; in CLI, TUI and dashboard |
+| Reports | Markdown, HTML and JSON from stored evidence, with coverage limits |
+| Dashboard | local FastAPI app, token-guarded actions, live WebSocket updates |
+| Graphs | 3D orbital attack surface, 3D execution graph, live activity view, 2D SVG fallback |
+| AI operator | optional OpenRouter analysis, schema-validated proposals, human approval, free models only |
+
+## Screenshots
+
+These screenshots come from the current application. They use the offline demo scan
+(`reconx demo`) so no third-party target is contacted.
+
+![Dashboard overview](docs/screenshots/overview.png)
+
+*Overview: real counts, pipeline state, findings by severity and the AI operator panel.*
+
+![Attack Surface 3D graph](docs/screenshots/attack-surface.png)
+
+*Attack Surface: orbital 3D graph with the scan root as the anchor, blue asset spheres
+and orange/red findings.*
+
+![Execution Graph](docs/screenshots/execution-graph.png)
+
+*Execution Graph: persisted workflow stages, dependencies and status colours.*
+
+![Live Activity](docs/screenshots/live-activity.png)
+
+*Live Activity: the 3D surface and the stored event stream update from the same rows.*
+
+![Findings](docs/screenshots/findings.png)
+
+*Findings: stored observations with their source, status and severity.*
+
+![Reports](docs/screenshots/reports.png)
+
+*Reports: the Markdown, HTML and JSON files written for the scan.*
+
+The three finding rows in the demo screenshots were inserted into the temporary demo
+database as clearly identified demonstration data. They are not scanner output.
+
+## Attack Surface visualization
+
+The Attack Surface view is built from `assets`, `relations`, `endpoints` and `findings`.
+
+- Root domain: large central core with a soft glow.
+- Subdomains and domains: medium metallic spheres.
+- IP addresses: blue spheres.
+- Services, technologies and certificates: smaller compact nodes.
+- Endpoints: small satellites attached to their host.
+- Findings: emissive orange or red spheres, coloured by severity.
+
+Node identity always comes from the stored node `kind`. Search highlights matches, the
+two filters hide findings or endpoints, and clicking a node opens its stored fields.
+Edge pulses and orbit particles show real graph relationships only.
+
+## 3D orbital graph and physics
+
+The 3D view is a Three.js engine in `src/reconx/dashboard/static/graph3d.js`. Three.js
+0.160.0 is vendored locally; the dashboard makes no CDN request.
+
+**Physics**
+
+- Grid-hashed node repulsion; no O(n²) pass over all nodes.
+- Spring attraction along every real edge, with rest length from node radius.
+- Collision push so spheres do not overlap.
+- Weak pull toward the BFS parent, so related assets stay near their host.
+- Centre gravity, a hard bounding radius, damping and a speed cap.
+- The simulation settles, then the camera fits the final layout once. Idle motion is
+  small and can be disabled.
+
+**Interaction**
+
+- Drag a node; connected nodes respond through springs.
+- Left-drag to orbit, right-drag or shift-drag to pan, wheel to zoom.
+- Click to select, double-click to focus a node and its direct neighbours.
+- Fit, reset layout, search highlight and 3D/2D switch.
+- HTML labels with overlap removal; labels stay readable at different zoom levels.
+
+**Rendering**
+
+- Instanced sphere groups, one draw call per material and texture.
+- Geometry detail drops above 120 and 320 nodes.
+- Server caps the surface graph at 1,500 nodes.
+- A reduced-motion switch stops pulses, orbit particles and idle drift.
+- Without WebGL, the original SVG renderer is used and the 3D control is disabled.
+
+Measured on 13 Dec 2026 in Chromium with ANGLE on an AMD Radeon 740M integrated GPU at
+1600×1000: 474 nodes and 628 edges rendered at 60 fps with 16 draw calls and 119,452
+triangles. The in-page counter showed the same numbers. This is one measurement on one
+machine, not a general guarantee. Software-only WebGL (SwiftShader) is much slower.
+
+## AI Operator and OpenRouter
+
+The AI operator is optional and off by default. Core reconnaissance works without it.
+
+| Capability | State |
+| --- | --- |
+| Evidence collection from stored rows | Implemented; capped at about 60 KB |
+| OpenRouter client, retries, bounded JSON repair | Implemented; tested with a fake client |
+| Schema validation and tool allowlist | Implemented; tested |
+| Scope-safe proposals | Implemented; out-of-scope options are dropped or refused |
+| Human approval before execution | Implemented; every proposal creates an approval row |
+| Follow-up pass after approved operations | Implemented; one bounded pass per scan |
+| Dashboard AI panel and `reconx ai analyze` | Implemented |
+| Real completion with an OpenRouter key | **Not verified in this environment** (no key) |
+
+**Configuration**
+
+```bash
+cp .env.example .env
+# edit .env:
+# AI_ENABLED=true
+# OPENROUTER_API_KEY=your-key-here
+# OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+```
+
+| Variable | Default | Meaning |
 | --- | --- | --- |
-| subfinder | passive subdomain enumeration | no |
-| dnsx | DNS records and resolution | no |
-| httpx | live hosts and HTTP services | no |
-| waymore | historical URLs | no |
-| katana | crawling | no |
-| gowitness | screenshots (needs Chrome or Chromium) | no |
-| ffuf | content discovery | **yes** |
-| nuclei | template checks | **yes** |
+| `AI_ENABLED` | `false` | Turn the operator on |
+| `OPENROUTER_API_KEY` | empty | Your key; never logged, stored in the database or printed |
+| `OPENROUTER_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b:free` | Model id |
+| `AI_TIMEOUT` | `60` | Request timeout in seconds |
+| `AI_MAX_TOKENS` | `4096` | Reply token cap |
+| `AI_MAX_ATTEMPTS` | `2` | Attempts, including one repair round |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | API base URL |
 
-Integrations: OpenRouter (optional AI operator), Burp Suite REST and Caido GraphQL
-export clients, and `examples/` for scope and tool configuration.
+RECONX uses **free models only**. `reconx ai test` checks that the key works, that the
+model is listed and that its listed price is zero. A paid model fails the check, and
+there is no automatic paid fallback. The default free model was confirmed in the
+OpenRouter model list on 13 Dec 2026; access with your own key is not guaranteed.
 
-## Requirements
+```bash
+reconx ai status
+reconx ai test                      # exits 1 for a missing key, unknown model or paid model
+reconx ai analyze <scan-id>         # one real analysis; executes nothing
+reconx ai enable
+reconx ai disable
+```
 
-- Python 3.12 or newer.
-- Linux (Kali or Ubuntu recommended) or macOS. Windows works with limits.
-- External tools are optional. RECONX starts without them and reports what is missing.
-- An OpenRouter API key is optional. Core reconnaissance does not need one.
+**Safety boundary**
+
+- The model receives evidence, not a shell. It can only propose one of the eight tool
+  adapters with a small option set.
+- Every proposed target is checked against the scope again in code. Model-supplied
+  `targets`, `wordlist` and `url` values cannot widen the scan.
+- Every proposal becomes an approval row. Nothing intrusive runs without a decision.
+- Model output is rejected as a whole if the schema fails. A repair attempt adds a
+  stricter instruction; it does not invent values.
+
+## Supported tools and integration status
+
+| Tool | Purpose | Approval | Integration state |
+| --- | --- | --- | --- |
+| [subfinder](https://github.com/projectdiscovery/subfinder) | passive subdomains | no | Adapter and parser tested; real 2.17.0 run |
+| [dnsx](https://github.com/projectdiscovery/dnsx) | DNS records | no | Adapter and parser tested; real 1.3.1 run |
+| [httpx](https://github.com/projectdiscovery/httpx) | live HTTP services | no | Adapter and parser tested; real 1.13.1 run |
+| [waymore](https://github.com/xnl-h4ck3r/waymore) | historical URLs | no | Adapter and parser tested with fixture binary; not installed here |
+| [katana](https://github.com/projectdiscovery/katana) | crawling | no | Adapter and parser tested; real 1.9.0 run |
+| [gowitness](https://github.com/sensepost/gowitness) | screenshots | no | Adapter tested; needs Chrome/Chromium, which is missing here |
+| [ffuf](https://github.com/ffuf/ffuf) | content discovery | **yes** | Adapter tested; real 2.3.0 run against a local lab |
+| [nuclei](https://github.com/projectdiscovery/nuclei) | template checks | **yes** | v3 parser and version detection tested; no template run here |
+
+Starting with v3.11, custom `javascript:` nuclei templates must be signed or they are
+skipped. `ffuf` needs a wordlist in `config/tools.yaml`; without one the stage is skipped
+with a recorded reason. `reconx tools list` shows what is installed and enabled.
+
+Optional integrations: OpenRouter (AI operator), Burp Suite REST and Caido GraphQL
+export clients. The Burp and Caido clients were tested against mocked HTTP only.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    CLI["Typer CLI / TUI"] --> ORCH["Orchestrator"]
+    ORCH --> SCOPE["Scope engine"]
+    ORCH --> RUN["Safe runner<br/>argv only, no shell"]
+    RUN --> ADAPTERS["Tool adapters<br/>subfinder ... nuclei"]
+    ADAPTERS --> PARSE["Parsers and normalizers"]
+    PARSE --> DB[("SQLite")]
+    ORCH --> DB
+    ORCH --> EVENTS["Event log"]
+    AI["AI operator<br/>LangGraph"] --> ORCH
+    DASH["Local dashboard<br/>FastAPI + WebSocket"] --> DB
+    REPORTS["Report generator"] --> DB
+```
+
+- `core/runner.py` is the only place that starts a process. It uses an argv list, a new
+  process group, a timeout, byte and line caps, and redacted command artifacts.
+- Adapters never import the orchestrator. They build argv and parse output.
+- Every write goes through `database/repositories.py`.
+- The execution graph is a projection of `workflow_nodes`, `workflow_edges`,
+  `executions` and `execution_attempts`. A restart shows the same graph.
+- The AI is a separate module with a validated boundary into the orchestrator.
+
+More detail: [docs/architecture.md](docs/architecture.md).
 
 ## Installation
 
+### Requirements
+
+- Linux (Kali or Debian/Ubuntu recommended). macOS works. Native Windows is untested;
+  WSL2 is the safer option.
+- Python 3.12 or newer.
+- External tools are optional. RECONX starts without them and records what is missing.
+
+### Kali Linux
+
 ```bash
+sudo apt update
+sudo apt install -y python3 python3-venv python3-pip git ffuf chromium
 git clone https://github.com/T-HITESH-CHOW/RECONX.git
 cd RECONX
-
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install --upgrade pip
+source .venv/bin/activate
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+pip install -e .
+
+reconx doctor
+reconx tools check
 ```
 
-Optional:
+Kali ships most ProjectDiscovery tools in `apt`:
 
 ```bash
-pip install -r requirements-ai.txt     # AI operator
-pip install -e .                       # the "reconx" command
+sudo apt install -y subfinder dnsx httpx-toolkit katana nuclei gowitness
+pip install waymore
 ```
 
-Every command below also works as `python run.py <command>`.
+Kali names ProjectDiscovery httpx `httpx-toolkit`. RECONX detects both names. If not,
+set `tools.httpx.binary` in `config/tools.yaml`.
 
-## Setup and configuration
+### Debian or Ubuntu
 
 ```bash
-python run.py setup      # optional AI setup, tool detection, database migrations
-python run.py doctor     # checks Python, packages, workspace, database, tools, AI
+sudo apt update
+sudo apt install -y python3 python3-venv python3-pip git golang-go ffuf chromium
+git clone https://github.com/T-HITESH-CHOW/RECONX.git
+cd RECONX
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+pip install -e .
+
+echo 'export PATH="$PATH:$(go env GOPATH)/bin"' >> ~/.bashrc
+source ~/.bashrc
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+go install -v github.com/projectdiscovery/dnsx/cmd/dnsx@latest
+go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
+go install github.com/projectdiscovery/katana/cmd/katana@latest
+go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
+go install github.com/ffuf/ffuf/v2@latest
+go install github.com/sensepost/gowitness@latest
+pipx install waymore
 ```
 
-## Live dashboard
+### AI extra
 
 ```bash
-python run.py scan example.com --yes       # create, run, report and open the dashboard
-python run.py dashboard                    # open the newest scan
-python run.py dashboard --port 9000 --no-browser
+pip install -r requirements-ai.txt
+# or
+pip install -e ".[ai]"
 ```
 
-The dashboard runs at `http://127.0.0.1:8765/` and reads the same database as the
-CLI: overview, attack-surface graph, execution graph, live events, findings,
-approvals and reports. It is optional, binds to localhost only, and needs the
-per-page token for every state change. See `docs/dashboard.md`.
+### Run without installing the entry point
 
-`doctor` prints `PASS`, `WARNING`, `FAIL` or `OPTIONAL`. A missing optional tool is a
-warning, and an uninitialized database is a warning too. `doctor` is read-only: it never
-creates or changes the database. The command exits non-zero only on a real failure.
+Every command works as `python run.py <command>`.
+
+## Configuration
+
+Configuration layers, later wins:
+
+1. `config/default.yaml`
+2. environment variables with the `RECONX_` prefix
+3. `.env` for AI settings
+
+Main files:
 
 | File | Purpose |
 | --- | --- |
 | `config/default.yaml` | workspace, database, timeouts, limits |
 | `config/tools.yaml` | per-tool `enabled`, `binary`, `timeout`, `options` |
-| `.env` | secrets and AI settings (copy `.env.example`) |
+| `.env` | AI key and model (never commit it) |
 
-These environment variables override the files: `RECONX_CONFIG`, `RECONX_WORKSPACE`,
-`RECONX_DATABASE_URL`, `RECONX_LOG_LEVEL`. Default workspace is
-`~/.local/share/reconx` (Linux), `~/Library/Application Support/reconx` (macOS) or
-`%APPDATA%\reconx` (Windows). Secrets stay in `.env` and never reach the database.
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `RECONX_WORKSPACE` | platform data directory | database, artifacts, reports, screenshots |
+| `RECONX_DATABASE_URL` | `sqlite:///<workspace>/reconx.db` | database URL |
+| `RECONX_CONFIG` | `config/default.yaml` | alternative config file |
+| `RECONX_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `AI_ENABLED` | `false` | AI operator on/off |
+| `OPENROUTER_API_KEY` | empty | OpenRouter key |
+| `OPENROUTER_MODEL` | free default model | model id |
+| `AI_TIMEOUT` | `60` | AI request timeout |
+| `AI_MAX_TOKENS` | `4096` | AI reply cap |
+| `AI_MAX_ATTEMPTS` | `2` | retry and repair budget |
+
+Default workspace on Linux: `~/.local/share/reconx`. Use
+`reconx config show` to print the resolved values with secrets hidden. Full reference:
+[docs/configuration.md](docs/configuration.md).
 
 ## Quick start
 
-1. Check the installation offline. No target and no tools are needed, and the data is
-   synthetic:
-
-   ```bash
-   python run.py doctor
-   python run.py demo
-   ```
-
-2. Run a complete assessment for a target you are authorized to test. The command asks
-   you to type `yes`. For scripts, add `--yes`:
-
-   ```bash
-   python run.py scan example.com --note "PROGRAM-1234"
-   ```
-
-   This one command validates the scope, creates the scan, starts the dashboard at
-   <http://127.0.0.1:8765/>, runs every enabled stage, streams events, writes Markdown,
-   HTML and JSON reports, and prints the assessment summary. Add
-   `--exclude admin.example.com` or `--allow-private` for a local lab.
-
-3. Review the results:
-
-   ```bash
-   python run.py history            # recent scans, newest first
-   python run.py report <scan-id>   # write all report formats again
-   python run.py dashboard --scan <scan-id>
-   ```
-
-   The dashboard has these sections: Overview, Attack Surface, Execution Graph, Live
-   Activity, Findings, Assets, Evidence, Approvals, Reports and Settings.
-
-4. Stop a running scan or show the terminal graphs:
-
-   ```bash
-   python run.py stop <scan-id>
-   python run.py graph show <scan-id>              # execution graph
-   python run.py graph show <scan-id> --surface    # attack surface
-   python run.py graph show <scan-id> --timeline   # event timeline
-   ```
-
-5. If a scan waits for approval, review it and start the scan again:
-
-   ```bash
-   python run.py approvals list <scan-id>
-   python run.py approvals approve <approval-id>
-   python run.py scans start <scan-id>
-   ```
-
-   `ffuf` and `nuclei` are active tools and always need approval. Enable them in
-   `config/tools.yaml` first.
-
-Run `python run.py` with no arguments to open the terminal interface. It never starts a
-scan by itself.
-
-## Reports
-
 ```bash
-python run.py report               # newest scan, all formats
-python run.py report <scan-id> --format json
+# 1. Install and check the environment (offline)
+reconx doctor
+
+# 2. Run the offline demo; no network traffic and synthetic data
+reconx demo
+
+# 3. Run an assessment on a target you are authorized to test
+reconx scan example.com --note "PROGRAM-1234"
+
+# 4. List scans, newest first
+reconx history
+
+# 5. Rebuild all reports for a scan (newest if omitted)
+reconx report <scan-id>
+
+# 6. Cancel a running scan (all active scans if omitted)
+reconx stop <scan-id>
 ```
 
-`reconx scan` writes all three formats automatically. Reports are built from stored
-rows only. They are written to `<workspace>/reports/` as `.md`, `.html` and `.json`, and
-registered as evidence for the dashboard. Each report lists coverage limits: a stage
-that did not run means the related coverage was not achieved. Outcomes from scanners
-are observations, not confirmed vulnerabilities.
-
-## The five everyday commands
+`reconx scan` asks you to type `yes`. For scripts, add `--yes`. The command creates the
+scan, starts the dashboard, runs every enabled stage, writes Markdown, HTML and JSON
+reports, and prints a summary. If an active stage needs approval, the scan ends as
+`awaiting_approval`.
 
 ```bash
-reconx                       # terminal interface
-reconx scan <target>         # full assessment, dashboard and reports
-reconx history               # recent scans
-reconx report [scan-id]      # write reports
-reconx stop [scan-id]        # cancel a running scan
+# local lab only
+reconx scan http://127.0.0.1:8000 --allow-private --yes --no-browser
+
+# exclude part of the scope
+reconx scan example.com --exclude admin.example.com --yes
+
+# open the dashboard for an existing scan
+reconx dashboard --scan <scan-id>
+reconx dashboard --scan <scan-id> --port 9000 --no-browser
 ```
 
-Advanced management lives under `reconx scans ...`, `reconx reports ...`,
-`reconx graph ...` and `reconx approvals ...`.
+## CLI command reference
 
-## Documentation
-
-| Document | Content |
+| Command | Action |
 | --- | --- |
-| [docs/installation.md](docs/installation.md) | install per platform, virtual environment, tool install |
-| [docs/configuration.md](docs/configuration.md) | every setting, environment variables, workspace layout |
-| [docs/command-reference.md](docs/command-reference.md) | every command and option, terminal keys, approvals |
-| [docs/architecture.md](docs/architecture.md) | components, data flow, design limits |
-| [docs/execution-graph.md](docs/execution-graph.md) | how the three views are built |
-| [docs/ai-workflow.md](docs/ai-workflow.md) | OpenRouter setup and the AI proposal flow |
-| [docs/database-schema.md](docs/database-schema.md) | tables, relations, migrations |
-| [docs/security-model.md](docs/security-model.md) | scope rules, approvals, threat model |
-| [docs/tool-installation.md](docs/tool-installation.md) | install and detect each external tool |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | common failures and fixes |
-| [docs/friend-testing.md](docs/friend-testing.md) | first-time walkthrough from clone to first scan |
-| [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) | what is implemented, tested and still unverified |
+| `reconx` | Terminal interface (TUI); never starts a scan by itself |
+| `reconx scan <target>` | Full assessment: validate, run, report and open the dashboard |
+| `reconx history [--limit N]` | List recent scans |
+| `reconx report [scan-id] [--format md\|html\|json\|both\|all]` | Write reports |
+| `reconx stop [scan-id] [--all]` | Cancel one or all active scans |
+| `reconx demo [--workspace DIR]` | Offline demo with fixture tools |
+| `reconx doctor` | Check Python, database, workspace, tools, AI and TUI |
+| `reconx setup` | First-run wizard |
+| `reconx dashboard [--scan ID] [--port N] [--no-browser]` | Local dashboard |
+| `reconx tools list` | Installed tools, versions, paths and enabled state |
+| `reconx tools check` | Detect tools and print install guidance |
+| `reconx ai status \| test \| analyze <scan-id> \| enable \| disable` | AI operator |
+| `reconx scans list \| status \| pause \| resume \| cancel <scan-id>` | Advanced scan control |
+| `reconx approvals list \| approve \| reject <id>` | Human decisions |
+| `reconx graph show <scan-id> [--surface \| --timeline]` | Terminal graphs |
+| `reconx reports generate <scan-id>` | Reports from stored evidence |
+| `reconx integrations status \| export <scan-id>` | Burp and Caido export |
+| `reconx config show \| path` | Resolved configuration |
+| `reconx db init \| status` | Database migrations |
+
+`reconx scan` options: `--yes`, `--note`, `--exclude RULE` (repeatable),
+`--allow-private`, `--no-browser`, `--config PATH`.
+
+Full reference: [docs/command-reference.md](docs/command-reference.md).
+
+## Dashboard
+
+```bash
+reconx dashboard --scan <scan-id>
+```
+
+The dashboard runs at `http://127.0.0.1:8765/`, reads the same SQLite database as the
+CLI, and binds to localhost only. A per-process token is required for pause, resume,
+cancel and approval actions. The token is written into the page and is not stored.
+
+Views:
+
+- **Overview** — counts, pipeline, findings by severity, AI operator panel.
+- **Attack Surface** — 3D orbital graph, search, filters, fit, reset, 3D/2D switch,
+  reduced-motion switch, node details and JSON export.
+- **Execution Graph** — 3D workflow orbit plus the same stages as an accessible list.
+- **Live Activity** — a live surface graph and the stored event stream.
+- **Findings, Assets, Evidence** — stored rows and artifacts with size and SHA-256.
+- **Approvals** — approve or reject pending requests from the page.
+- **Reports** — open generated Markdown, HTML and JSON in a new tab.
+- **Settings** — read-only scan state, AI state and tool progress.
+
+The URL hash keeps the current view (`#surface`, `#reports`, ...). The header select
+switches scans. More detail: [docs/dashboard.md](docs/dashboard.md) and
+[docs/graph-3d.md](docs/graph-3d.md).
+
+## Scan workflow
+
+```mermaid
+flowchart TD
+    A["reconx scan <target>"] --> B["Scope and private-address checks"]
+    B -->|refused| X["Stop: out of scope"]
+    B -->|allowed| C["Create scan row"]
+    C --> D["Run enabled recon stages"]
+    D --> E{"Active stage or<br/>retry needed?"}
+    E -->|yes| F["Approval row; scan waits"]
+    F --> G["Operator approves and starts scan again"]
+    G --> D
+    E -->|no| H["Optional AI analysis"]
+    H --> I["AI proposals become approvals"]
+    I --> J["Operator decision"]
+    J --> D
+    H --> K["Markdown, HTML, JSON reports"]
+    D --> K
+    K --> L["Completed, awaiting approval, failed or cancelled"]
+```
+
+- A stage that is already `completed`, `failed`, `skipped` or `cancelled` is not run
+  again by `scans start`.
+- A failure is recorded and does not stop the other stages.
+- Active tools (`ffuf`, `nuclei`), retries and AI proposals always need approval.
+- After at least one approved operation, the AI gets one bounded follow-up pass over the
+  new evidence.
+
+## Reports and locations
+
+`reconx scan` writes all three formats automatically. `reconx report` rebuilds them for
+an older scan.
+
+| Format | Location |
+| --- | --- |
+| Markdown | `<workspace>/reports/<scan-id>-<target>-<timestamp>.md` |
+| HTML | `<workspace>/reports/<scan-id>-<target>-<timestamp>.html` |
+| JSON | `<workspace>/reports/<scan-id>-<target>-<timestamp>.json` |
+
+Reports are registered as evidence with size and SHA-256 and can be opened from the
+dashboard. They are built from stored rows only and list every stage that did not
+complete, so missing coverage is visible. Scanner output is an observation, not a
+confirmed vulnerability.
+
+## Security, authorization and scope
+
+- `reconx scan` and `reconx scans init` require an explicit confirmation or `--yes`.
+  The decision and the optional `--note` reference are stored on the scan.
+- The scope engine supports exact hosts, wildcards, label globs, IP addresses, CIDR
+  ranges and exclusions. Exclusions always win; an empty include list allows nothing.
+- Private, loopback, link-local, multicast, reserved, CGNAT and documentation ranges are
+  refused unless `--allow-private` is set for a lab.
+- Checks run before a tool starts, on every parsed asset, on resolved DNS addresses and
+  on every approved AI proposal.
+- `core/runner.py` is the only process start path: argv list, no shell, timeout, process
+  group termination, output caps and redacted commands.
+- Secrets live only in `.env` (mode 600 when supported) or the environment. They are
+  never written to SQLite, reports, logs or the dashboard, and `.env` is gitignored.
+- The repository security guard rejects common secret patterns and unsafe shell calls in
+  CI.
+
+RECONX does not verify that you have permission. That responsibility stays with you.
+Read [docs/security-model.md](docs/security-model.md) and [SECURITY.md](SECURITY.md).
+
+## Testing and verification
+
+Local environment: Kali GNU/Linux Rolling, Python 3.14.10 in `.venv`.
+
+| Check | Result |
+| --- | --- |
+| `pytest` | **208 passed**, 0 failed |
+| `ruff check .` | clean |
+| `ruff format --check .` | clean, 115 files |
+| `python tools/ci_security.py` | clean, 136 files |
+| CI workflow | GitHub Actions: security + tests on Python 3.12, 3.13 and 3.14 |
+| Dashboard in Chromium | all views loaded; no console errors |
+| 3D graph | 17 nodes at 60 fps; 474 nodes / 628 edges at 60 fps on AMD Radeon 740M |
+| Reconnect | WebSocket closed, status returned to `live` with the same graph |
+| WebGL disabled | SVG fallback shown; 3D control disabled |
+| Reduced motion | animation stopped as expected |
+
+Test evidence:
+
+- Scope, runner, parser, database, reporting, AI schema and retry tests are in
+  `tests/`.
+- Orchestrator approval, follow-up and scope-safe proposal tests are in
+  `tests/integration/test_orchestrator.py`.
+- Dashboard API, snapshot, static assets and the graph contract are covered in
+  `tests/integration/test_dashboard_api.py`.
+- Real tool runs: subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1, katana 1.9.0, ffuf 2.3.0
+  against a local lab; gowitness 3.2.2 version probe only (no Chrome); nuclei 3.11.1
+  version probe only; waymore not installed.
+
+**Not verified:** live OpenRouter completion (no key), nuclei template execution,
+gowitness screenshots, a real waymore run, Burp/Caido against live servers, Windows and
+macOS, and PostgreSQL migrations. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Known limitations
 
-- The six reconnaissance adapters are tested with fixture binaries and documented
-  output shapes, not with every real tool version.
-- OpenRouter support is implemented but has not been tested with a real paid call.
-- Burp Suite and Caido clients are tested against mocked HTTP only.
-- Windows and macOS are implemented but not test-run.
-- Only SQLite has been exercised.
-- Output format changes in future tool releases can break a parser. `doctor` and
-  `tools check` show the detected version.
+- Live AI integration is implemented but has not been exercised with a real key, so
+  model-specific JSON compliance and proposal quality are unknown.
+- Adapter tests use fixture binaries and documented output shapes. New releases of a
+  tool can change output and break a parser.
+- `gowitness` needs Chrome or Chromium. Without it, the stage is skipped with a reason.
+- `nuclei` templates download on first use and may need network access.
+- `ffuf` needs a wordlist and is disabled by default.
+- Only SQLite was exercised. The database layer accepts other URLs, but migrations were
+  tested on SQLite only.
+- The dashboard is local-only and not hardened for multi-user or remote exposure.
+- The graph is capped at 1,500 surface nodes by the server.
+- Three concurrent 3D views can be open in one browser session; only the active view
+  renders, but each live view keeps its own WebGL context.
+- Windows and macOS are implemented but were not test-run.
 
-## License
+## Roadmap
 
-MIT. See [LICENSE](LICENSE). GoWitness is GPL-3.0; RECONX only runs it as a separate
-program and does not link or redistribute its code.
+These are intentions, not shipped features:
+
+- Validate a real OpenRouter completion and publish the observed model, schema
+  compliance and failure handling.
+- Exercise `nuclei` templates, `gowitness` screenshots and `waymore` on a local lab.
+- Test on macOS and Windows (or document WSL2 as the supported path).
+- Validate migrations against PostgreSQL if that path is kept.
+- Continue accessibility and level-of-detail work on the graph for low-end integrated
+  graphics.
+
+No roadmap item is claimed as implemented.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install -r requirements-ai.txt
+pip install -e ".[dev]"
+
+pytest
+ruff check .
+ruff format --check .
+python tools/ci_security.py
+```
+
+Guidelines:
+
+- Never commit `.env`, keys, tokens, scan databases, artifacts or screenshots with real
+  target data.
+- Add a test for a new parser, scope rule or approval path.
+- Keep the runner as the only process start path. No shell, no `eval`, no silent
+  privilege changes.
+- Use fixture data and a local lab for tool tests. Do not scan third-party systems.
+- Update the relevant document in `docs/` when behavior changes.
+
+## License and acknowledgements
+
+RECONX is released under the MIT License. See [LICENSE](LICENSE).
+
+RECONX runs external tools as separate programs and does not link or redistribute their
+code. Their licenses still apply:
+
+- [subfinder](https://github.com/projectdiscovery/subfinder),
+  [dnsx](https://github.com/projectdiscovery/dnsx),
+  [httpx](https://github.com/projectdiscovery/httpx),
+  [katana](https://github.com/projectdiscovery/katana) and
+  [nuclei](https://github.com/projectdiscovery/nuclei) are MIT licensed.
+- [ffuf](https://github.com/ffuf/ffuf) is MIT licensed.
+- [gowitness](https://github.com/sensepost/gowitness) is GPL-3.0.
+- [waymore](https://github.com/xnl-h4ck3r/waymore) is MIT licensed.
+- [Three.js](https://threejs.org/) is MIT licensed; the vendored build keeps its
+  license header.

@@ -1,7 +1,7 @@
 # RECONX project status
 
 Last updated: 2026-12-13
-Version: 0.2.0 (alpha)
+Version: 0.3.0 (alpha)
 
 This file states exactly what exists, what was tested, and what was not verified.
 
@@ -57,9 +57,14 @@ This file states exactly what exists, what was tested, and what was not verified
 | Offline demo (`reconx demo`) | done | `tests/integration/test_demo.py` |
 | Dashboard API, websocket, token guard, launcher | done | `tests/integration/test_dashboard_api.py`, `test_dashboard_launch.py` |
 | Dashboard UI (10 views, scan selector, graph interactions) | checked in a headless browser | 13 Dec, demo and real-lab scans |
-| Test suite | 198 passed, 0 failed | `pytest` |
+| 3D orbital graphs (surface, execution, activity) | done, checked in Chromium | 13 Dec, 474 nodes at 60 fps on an AMD Radeon 740M |
+| Graph physics, drag, orbit, zoom, focus, search | done, checked in Chromium | 13 Dec browser runs |
+| 2D fallback and reduced motion | done, checked | 13 Dec, WebGL disabled launch |
+| AI scope-safe options and one follow-up pass | done | `test_orchestrator.py` |
+| Free-model default and paid-model refusal | done | `test_ai.py`, public model list check |
+| Test suite | 208 passed, 0 failed | `pytest` |
 | Lint and format | clean | `ruff check .`, `ruff format --check .` |
-| Repository security guard | clean | `python tools/ci_security.py` on 133 files |
+| Repository security guard | clean | `python tools/ci_security.py` on 136 files |
 
 ## External tool verification (13 Dec 2026)
 

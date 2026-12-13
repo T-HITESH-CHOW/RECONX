@@ -7,12 +7,21 @@ without the AI dependencies installed.
 
 - OpenRouter, base URL `https://openrouter.ai/api/v1`
 - Your own key: `OPENROUTER_API_KEY`
-- Your own model: `OPENROUTER_MODEL`
-- No RECONX account, no hardcoded key, no preferred model
+- Model: `OPENROUTER_MODEL`, default `nvidia/nemotron-3-ultra-550b-a55b:free`
+- Free models only. `reconx ai test` fails when the model is not free or is not listed
+- No RECONX account, no hardcoded key, no automatic paid fallback
 - `AI_TIMEOUT` and `AI_MAX_TOKENS` are configurable
 
-`reconx ai test` calls the models endpoint, reports whether your model id is listed, and
-never prints the key.
+`reconx ai test` calls the models endpoint, reports whether your model id is listed and
+whether its price is zero, and never prints the key. It exits 1 when the key works but
+the model is not listed, or when the model is paid.
+
+`reconx ai analyze <scan-id>` runs one real analysis against the stored evidence of a
+scan and prints the summary and proposals. It executes nothing and writes no approvals.
+Use it to check a key and a model without starting a scan.
+
+`AI_MAX_ATTEMPTS` (default 2) bounds the retries. A retryable failure waits 0.5 s, then
+1 s, then 2 s, up to 4 s. Authentication, model-id and scope errors are never retried.
 
 ## Graph
 
@@ -72,6 +81,11 @@ Validation (`ai/schemas.py`):
 - `depth` must be an integer 1–5.
 - At most 8 proposals, 40 observations, 20 next steps.
 
+At execution time the model's `options` are filtered again. `targets` keeps only values
+that pass the scope check, and the approved target is always first. `wordlist` and `url`
+are ignored: the operator configuration and the approved target decide those. This
+prevents a proposal from widening the scan scope or reading an arbitrary file.
+
 A reply that fails validation is rejected as a whole and recorded as an AI warning.
 
 ## Human approval
@@ -80,6 +94,10 @@ Every proposal becomes an `approvals` row with status `pending`. The scan ends i
 `awaiting_approval`. The operator approves or rejects it, then `reconx scans start`
 executes only the approved proposals, once, through the same adapter and runner used by
 the rest of the scan.
+
+After at least one approved operation runs, RECONX makes one follow-up AI pass with the
+new evidence. That pass is bounded to one, so the model cannot start a loop. Its node is
+`ai:followup` in the execution graph and its artifact is `ai-analysis-followup.json`.
 
 Execution is skipped if the target is no longer in scope. The approval is marked with
 `executed: true` and the execution id, so it cannot run twice.
@@ -101,10 +119,15 @@ Execution is skipped if the target is no longer in scope. The approval is marked
 `AI_ANALYSIS_COMPLETED` event. No cost estimate is fabricated; the provider's numbers are
 reported as-is.
 
+Each analysis artifact also stores an `evidence` block: scan id, asset and endpoint
+totals, counts and the SHA-256 of the exact evidence packet. The dashboard shows the
+latest analysis, its summary and proposals with their approval state.
+
 ## Limitations
 
-- One analysis pass per scan; no multi-step planning or reflection loop.
+- One analysis pass, plus at most one follow-up pass after approved operations. There is
+  no open-ended planning loop.
 - The workflow is not checkpointed by LangGraph itself. Durability comes from the
   approvals and analysis rows in SQLite, so a restart never loses a pending decision.
-- No live OpenRouter completion was performed during development (no key). The client is
-  tested with a fake client for request shape, schema validation and error handling.
+- A proposal cannot chain to another proposal in the same run. The follow-up pass creates
+  new approvals, and each one needs an operator decision.

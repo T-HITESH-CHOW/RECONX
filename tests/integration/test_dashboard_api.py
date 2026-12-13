@@ -98,6 +98,51 @@ def test_snapshot_has_graph_backed_by_rows(client):
     assert snapshot["scan"]["id"] == scan.id
 
 
+def test_snapshot_includes_the_ai_analysis(seeded, tmp_path):
+    url, scan = seeded
+    payload = {
+        "model": "vendor/model",
+        "usage": {"total_tokens": 12},
+        "evidence": {"sha256": "a" * 64},
+        "analysis": {
+            "summary": "Two hosts are live.",
+            "observations": ["nginx on www"],
+            "gaps": [],
+            "tool_failures": [],
+            "next_steps": [],
+            "proposals": [
+                {
+                    "tool": "katana",
+                    "target": "https://www.example.com",
+                    "reason": "crawl",
+                    "risk": "active",
+                    "options": {},
+                }
+            ],
+        },
+    }
+    path = tmp_path / "ai-analysis.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    repo.add_artifact(
+        url,
+        scan.id,
+        execution_id=None,
+        kind="ai_analysis",
+        path=str(path),
+        sha256="b" * 64,
+        size=path.stat().st_size,
+        mime="application/json",
+    )
+    app = create_app(url, scan.id, token="t")
+    with TestClient(app, base_url="http://127.0.0.1:8765") as local:
+        snapshot = local.get(f"/api/scans/{scan.id}/snapshot").json()
+    analysis = snapshot["ai"]["analysis"]
+    assert analysis["available"] is True
+    assert analysis["summary"] == "Two hosts are live."
+    assert analysis["proposals"][0]["tool"] == "katana"
+    assert analysis["model"] == "vendor/model"
+
+
 def test_graph_filters_findings(client):
     test_client, _, scan = client
     graph = test_client.get(f"/api/scans/{scan.id}/graph?findings=false").json()
@@ -211,3 +256,24 @@ def test_snapshot_exposes_artifacts_and_reports_only(seeded, tmp_path):
         assert len(snapshot["scan"]["reports"]) == 1
         body = local.get(f"/api/reports/{scan.id}/0").json()
         assert body["text"] == "# report\n"
+
+
+def test_dashboard_serves_the_orbital_graph_assets(seeded):
+    url, scan = seeded
+    app = create_app(url, scan.id, token="t")
+    with TestClient(app, base_url="http://127.0.0.1:8765") as local:
+        page = local.get("/")
+        app_js = local.get("/static/app.js")
+        script = local.get("/static/graph3d.js")
+        three = local.get("/static/three.module.min.js")
+    assert page.status_code == 200
+    assert 'id="graph3d"' in page.text
+    assert 'id="execution-graph"' in page.text
+    assert 'id="activity-graph"' in page.text
+    assert app_js.status_code == 200
+    assert "./graph3d.js" in app_js.text
+    assert script.status_code == 200
+    assert "class OrbitalGraph" in script.text
+    assert "./three.module.min.js" in script.text
+    assert three.status_code == 200
+    assert "Three.js" in three.text

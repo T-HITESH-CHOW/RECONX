@@ -241,12 +241,50 @@ def ai_status() -> dict:
     }
 
 
+def ai_analysis(database_url: str, scan_id: str) -> dict | None:
+    """The latest stored AI analysis for a scan, or None when there is none."""
+    from pathlib import Path
+
+    artifacts = [
+        artifact
+        for artifact in repo.list_artifacts(database_url, scan_id)
+        if artifact.kind == "ai_analysis"
+    ]
+    if not artifacts:
+        return None
+    artifact = artifacts[-1]
+    path = Path(artifact.path)
+    if not path.is_file():
+        return {"available": False, "file": path.name}
+    try:
+        payload = _json(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return {"available": False, "file": path.name}
+    if not isinstance(payload, dict):
+        return {"available": False, "file": path.name}
+    analysis = payload.get("analysis") or {}
+    return {
+        "available": True,
+        "file": path.name,
+        "model": payload.get("model"),
+        "usage": payload.get("usage") or {},
+        "followup": bool(payload.get("followup")),
+        "evidence": payload.get("evidence") or {},
+        "summary": analysis.get("summary") or "",
+        "observations": (analysis.get("observations") or [])[:20],
+        "gaps": (analysis.get("gaps") or [])[:20],
+        "tool_failures": (analysis.get("tool_failures") or [])[:20],
+        "next_steps": (analysis.get("next_steps") or [])[:20],
+        "proposals": (analysis.get("proposals") or [])[:20],
+    }
+
+
 def snapshot(database_url: str, scan_id: str) -> dict:
     scan = repo.get_scan(database_url, scan_id)
     if scan is None:
         raise KeyError(scan_id)
     return {
-        "ai": ai_status(),
+        "ai": {**ai_status(), "analysis": ai_analysis(database_url, scan_id)},
         "scan": scan_summary(database_url, scan),
         "surface": surface_graph(database_url, scan_id),
         "execution": execution_graph(database_url, scan_id),

@@ -37,6 +37,8 @@ class AIWorkflow:
         self.settings = settings
         self.database_url = database_url
         self.client = OpenRouterClient(settings)
+        # The exact evidence packet that was sent, kept for the audit artifact.
+        self.evidence: dict = {}
         self._graph = self._build_graph()
 
     def _build_graph(self) -> Any:
@@ -49,6 +51,7 @@ class AIWorkflow:
 
         def gather_evidence(state: AIState) -> AIState:
             evidence = collect_evidence(self.database_url, state["scan_id"])
+            self.evidence = evidence
             return {"evidence": evidence, "user_prompt": build_user_prompt(evidence)}
 
         def analyze(state: AIState) -> AIState:

@@ -31,7 +31,7 @@ from reconx.core.enums import (
     ExecutionStatus,
     ScanStatus,
 )
-from reconx.core.errors import ConfigError
+from reconx.core.errors import ConfigError, ScopeError
 from reconx.core.events import Emitter, EventBus
 from reconx.core.runner import Runner
 from reconx.database import repositories as repo
@@ -107,7 +107,11 @@ class Orchestrator:
         try:
             await self._run_chain(scan, scope)
             await self._run_ai(scan, scope)
-            await self._run_approved_proposals(scope)
+            executed = await self._run_approved_proposals(scope)
+            if executed:
+                # Let the model see the results of the approved operations. Only
+                # one follow-up pass, so a model cannot start a loop.
+                await self._run_ai(scan, scope, followup=True)
         except ScanCancelled:
             repo.set_scan_status(
                 self.database_url, self.scan_id, ScanStatus.CANCELLED, finished=True
@@ -648,20 +652,21 @@ class Orchestrator:
 
     # ------------------------------------------------------------------------ ai
 
-    async def _run_ai(self, scan, scope: Scope) -> None:
-        node_id = self._node_id("ai")
+    async def _run_ai(self, scan, scope: Scope, *, followup: bool = False) -> None:
+        node_id = self._node_id("ai:followup" if followup else "ai")
+        label = "ai follow-up" if followup else "ai analysis"
         if self._node_status(node_id) in {"completed", "skipped", "failed"}:
             return
         if not self.ai_settings.enabled:
-            self._skip_node(node_id, "ai", "AI is disabled")
+            self._skip_node(node_id, label, "AI is disabled")
             return
         available, reason = ai_dependencies_available()
         if not available:
-            self._skip_node(node_id, "ai", reason)
+            self._skip_node(node_id, label, reason)
             self.emitter.emit(EventType.TOOL_WARNING, adapter="ai", warning=reason)
             return
         if not self.ai_settings.configured:
-            self._skip_node(node_id, "ai", "AI is enabled but not configured")
+            self._skip_node(node_id, label, "AI is enabled but not configured")
             self.emitter.emit(
                 EventType.TOOL_WARNING,
                 adapter="ai",
@@ -673,11 +678,16 @@ class Orchestrator:
             self.database_url,
             self.scan_id,
             node_id,
-            label="ai analysis",
+            label=label,
             kind="ai",
             status="running",
+            depends_on=[self._node_id("ai")] if followup else None,
         )
-        self.emitter.emit(EventType.AI_ANALYSIS_STARTED, model=self.ai_settings.model)
+        if followup:
+            repo.add_workflow_edge(self.database_url, self.scan_id, self._node_id("ai"), node_id)
+        self.emitter.emit(
+            EventType.AI_ANALYSIS_STARTED, model=self.ai_settings.model, followup=followup
+        )
         try:
             workflow = AIWorkflow(self.ai_settings, self.database_url)
             analysis, usage, error = workflow.run(self.scan_id)
@@ -708,13 +718,27 @@ class Orchestrator:
             self.emitter.emit(EventType.TOOL_WARNING, adapter="ai", warning=error or "no analysis")
             return
 
-        analysis_path = self.scan_dir / "ai-analysis.json"
+        evidence = getattr(workflow, "evidence", {}) or {}
+        evidence_ref = {
+            "scan_id": self.scan_id,
+            "asset_total": evidence.get("asset_total"),
+            "endpoint_total": evidence.get("endpoint_total"),
+            "counts": (evidence.get("scan") or {}).get("counts"),
+            "sha256": hashlib.sha256(
+                json.dumps(evidence, sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest(),
+        }
+        analysis_path = self.scan_dir / (
+            "ai-analysis-followup.json" if followup else "ai-analysis.json"
+        )
         analysis_path.write_text(
             json.dumps(
                 {
                     "analysis": analysis.model_dump(),
                     "usage": usage,
                     "model": self.ai_settings.model,
+                    "followup": followup,
+                    "evidence": evidence_ref,
                 },
                 indent=2,
                 ensure_ascii=False,
@@ -731,6 +755,8 @@ class Orchestrator:
             summary=analysis.summary,
             gaps=analysis.gaps,
             tool_failures=analysis.tool_failures,
+            followup=followup,
+            evidence=evidence_ref,
         )
 
         for proposal in analysis.proposals:
@@ -759,7 +785,8 @@ class Orchestrator:
                 EventType.APPROVAL_REQUIRED, approval_id=approval.id, tool=proposal.tool
             )
 
-    async def _run_approved_proposals(self, scope: Scope) -> None:
+    async def _run_approved_proposals(self, scope: Scope) -> int:
+        executed = 0
         for approval in repo.list_approvals(self.database_url, self.scan_id):
             if approval.kind != ApprovalKind.AI_PROPOSAL:
                 continue
@@ -785,8 +812,14 @@ class Orchestrator:
             await self._wait_until_runnable()
             adapter = self.registry.adapter(tool)
             info = await self.registry.probe(tool)
-            if not info.available:
-                self.emitter.emit(EventType.TOOL_SKIPPED, adapter=tool, reason="tool not installed")
+            if info.binary:
+                self._binary_names[tool] = Path(info.binary).name
+            if not info.available or info.error:
+                self.emitter.emit(
+                    EventType.TOOL_SKIPPED,
+                    adapter=tool,
+                    reason=info.error or "tool not installed",
+                )
                 continue
             node_id = self._node_id(f"ai:{tool}")
             repo.upsert_workflow_node(
@@ -800,15 +833,52 @@ class Orchestrator:
             )
             repo.add_workflow_edge(self.database_url, self.scan_id, self._node_id("ai"), node_id)
             ctx = self._context_for_proposal(approval, proposal, scope)
-            adapter.validate(ctx)
+            try:
+                adapter.validate(ctx)
+            except (ConfigError, ScopeError) as exc:
+                repo.set_workflow_status(self.database_url, node_id, "skipped")
+                self.emitter.emit(
+                    EventType.TOOL_SKIPPED,
+                    adapter=tool,
+                    reason=redact_text(str(exc)),
+                )
+                continue
+            except Exception as exc:  # noqa: BLE001
+                repo.set_workflow_status(self.database_url, node_id, "failed")
+                self.emitter.emit(EventType.TOOL_FAILED, adapter=tool, error=redact_text(str(exc)))
+                continue
             await self._execute(adapter, ctx, node_id, approval_id=approval.id)
+            executed += 1
+        return executed
+
+    def _clean_proposal_options(self, proposal: dict, target: str, scope: Scope) -> dict:
+        """Accept only safe options; never let the model widen the scope.
+
+        wordlist and url are not accepted from the model. The operator config and
+        the approved target decide those, so a model cannot point a tool at
+        another host or file.
+        """
+        raw = proposal.get("options") or {}
+        clean: dict = {}
+        severity = raw.get("severity")
+        if isinstance(severity, str) and severity.strip():
+            clean["severity"] = severity.strip()[:80]
+        depth = raw.get("depth")
+        if isinstance(depth, int) and not isinstance(depth, bool) and 1 <= depth <= 5:
+            clean["depth"] = depth
+        extra = raw.get("targets")
+        if isinstance(extra, list):
+            allowed = [item for item in extra if isinstance(item, str) and scope.allows(item)]
+            if allowed:
+                clean["targets"] = list(dict.fromkeys([target, *allowed]))
+        return clean
 
     def _context_for_proposal(self, approval, proposal: dict, scope: Scope) -> ToolContext:
         tool = str(proposal["tool"])
         target = str(proposal["target"])
         scan = repo.get_scan(self.database_url, self.scan_id)
         options = {"targets": [target]}
-        options.update(proposal.get("options") or {})
+        options.update(self._clean_proposal_options(proposal, target, scope))
         if tool == "ffuf":
             options["url"] = target
             options["wordlist"] = self._ffuf_wordlist()

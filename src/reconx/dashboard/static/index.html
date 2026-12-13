@@ -49,6 +49,10 @@
   <main class="main">
     <section class="view active" id="view-overview">
       <div class="metrics" id="metrics"></div>
+      <div class="panel ai-panel">
+        <div class="panel-head"><h2>AI operator</h2><span class="small muted" id="ai-model"></span></div>
+        <div id="ai-body"></div>
+      </div>
       <div class="split">
         <div class="panel">
           <div class="panel-head"><h2>Pipeline</h2><span class="small muted" id="pipeline-progress"></span></div>
@@ -74,27 +78,43 @@
         <label class="toggle"><input type="checkbox" id="filter-endpoints" checked /> endpoints</label>
         <button class="btn ghost" id="graph-fit">Fit</button>
         <button class="btn ghost" id="graph-reset">Reset</button>
+        <button class="btn ghost" id="graph-mode" aria-pressed="true" title="Switch renderer">3D</button>
+        <button class="btn ghost" id="graph-motion" aria-pressed="false" title="Reduce animation">Motion: full</button>
         <button class="btn ghost" id="graph-export">Export JSON</button>
         <span class="small muted" id="graph-count"></span>
+        <span class="small muted" id="graph3d-stats"></span>
       </div>
       <div class="graph-wrap">
         <div class="graph-stage">
+          <div class="graph3d-host" id="graph3d" hidden>
+            <div class="graph3d-fallback" id="graph3d-fallback" hidden>WebGL is not available. Showing the 2D graph.</div>
+          </div>
           <svg id="graph" role="img" aria-label="Attack-surface graph"></svg>
           <div class="graph-legend" id="graph-legend"></div>
           <svg id="minimap" aria-label="Graph minimap"></svg>
+          <div class="graph-hint small" id="graph-hint">Drag to orbit · right-drag to pan · double-click a node to focus</div>
         </div>
         <aside class="detail" id="detail"><p class="muted small">Select a node to inspect it.</p></aside>
       </div>
     </section>
 
     <section class="view" id="view-execution">
+      <div class="panel execution-panel">
+        <div class="panel-head"><h2>Workflow orbit</h2><span class="small muted" id="execution-stats"></span></div>
+        <div class="graph3d-host graph3d-medium" id="execution-graph"></div>
+        <div class="graph-legend static" id="execution-legend"></div>
+      </div>
       <div class="panel">
-        <div class="panel-head"><h2>Workflow</h2><span class="small muted">stages and dependencies from the database</span></div>
+        <div class="panel-head"><h2>Stages</h2><span class="small muted">stages and dependencies from the database</span></div>
         <div id="execution-list" class="exec-list"></div>
       </div>
     </section>
 
     <section class="view" id="view-activity">
+      <div class="panel">
+        <div class="panel-head"><h2>Live attack surface</h2><span class="small muted" id="activity-note"></span></div>
+        <div class="graph3d-host graph3d-medium" id="activity-graph"></div>
+      </div>
       <div class="panel">
         <div class="panel-head"><h2>Events</h2><span class="small muted" id="event-count"></span></div>
         <div id="event-list" class="event-list"></div>

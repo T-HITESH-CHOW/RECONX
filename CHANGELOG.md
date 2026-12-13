@@ -3,6 +3,50 @@
 All notable changes are recorded here. Format follows Keep a Changelog. The project is
 pre-1.0, so minor versions may change behaviour.
 
+## [0.3.0] — 2026-12-13
+
+AI operator validation pass and orbital graph redesign.
+
+### Orbital graph
+
+- Attack Surface, Execution Graph and Live Activity now have a 3D view. Nodes are
+  instanced spheres with procedural metal textures, lighting and an environment map.
+- The layout is a real force simulation: grid-hashed repulsion, edge springs, collision
+  push, parent cluster pull, damping and settling. The camera fits the settled graph.
+- Interaction: drag nodes, orbit, pan, zoom, click to select, double-click to focus a
+  neighbourhood, fit, reset, search highlight and label collision avoidance.
+- Real graph edges carry moving signals. Orbit particles mark the root, findings and
+  active stages. Execution status uses its own colours from persisted workflow nodes.
+- Live WebSocket events trigger a throttled refresh of the real graph data. New nodes
+  scale in. No demo nodes or fake activity exist.
+- A 3D/2D switch and a reduced-motion switch are in the toolbar. Without WebGL the
+  dashboard uses the existing SVG renderer.
+- Three.js 0.160.0 is vendored locally (MIT). No CDN and no build step.
+
+### Added
+
+- One bounded AI follow-up pass after approved operations run, so the model sees the
+  new evidence. It runs once per scan and adds an `ai:followup` workflow node.
+- `reconx ai analyze <scan-id>` runs a real analysis from stored evidence without
+  starting a scan or creating approvals.
+- `reconx ai test` now fails when the key works but the configured model is not listed.
+- Each AI artifact stores an evidence reference: scan id, totals, counts and the SHA-256
+  of the evidence packet that was sent.
+- The dashboard Overview has an AI operator panel: model, summary, observations, gaps,
+  next steps and proposals with their approval state.
+- Retryable AI failures wait with bounded exponential backoff.
+
+### Fixed
+
+- **Scope bypass in AI proposals.** `options.targets` from the model replaced the
+  approved target list, so a tool could be sent to another host. The options are now
+  filtered against the scope, the approved target is always first, and `wordlist` and
+  `url` from the model are ignored.
+- A dependency or scope error in an approved proposal could fail the whole scan. The
+  stage is now skipped or failed and recorded, and the scan continues.
+- A missing or outdated tool in an approved proposal is skipped with its reason.
+- Existing AI nodes kept the scan from using new evidence; the follow-up node fixes it.
+
 ## [0.2.0] — 2026-12-13
 
 Product completion pass. No working feature was removed.

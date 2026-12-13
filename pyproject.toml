@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reconx"
-version = "0.2.0"
+version = "0.3.0"
 description = "AI-assisted reconnaissance and web security assessment framework"
 readme = "README.md"
 requires-python = ">=3.12"

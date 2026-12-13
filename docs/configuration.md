@@ -71,7 +71,7 @@ after you confirm each one.
 ```ini
 AI_ENABLED=false
 OPENROUTER_API_KEY=
-OPENROUTER_MODEL=
+OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 AI_TIMEOUT=60
 AI_MAX_TOKENS=4096
 ```
@@ -83,8 +83,10 @@ AI_MAX_TOKENS=4096
 
 ## config/models.yaml
 
-Documentation for choosing a model. No model is hardcoded. Set `OPENROUTER_MODEL` to any
-model id you have access to, then run `reconx ai test`.
+Documentation for choosing a model. The default is the free model
+`nvidia/nemotron-3-ultra-550b-a55b:free`. Set `OPENROUTER_MODEL` to any free model id
+you have access to, then run `reconx ai test`. `ai test` fails when the model is not free
+or the key cannot see it. RECONX never falls back to a paid model.
 
 ## Database URL
 

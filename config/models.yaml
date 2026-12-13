@@ -1,10 +1,13 @@
 # AI model settings.
-# Any OpenRouter model id works. These are examples, not requirements.
 # The model is selected with OPENROUTER_MODEL or `reconx ai set-model`.
+# RECONX uses free models only. A paid model is refused by `reconx ai test`.
 
-default_model: null
+default_model: nvidia/nemotron-3-ultra-550b-a55b:free
 
-# Examples of valid OpenRouter model ids (verify current ids on openrouter.ai/models):
+# Other free OpenRouter models. Verify the id and the zero price on
+# https://openrouter.ai/models?max_price=0 before you set one.
 examples:
-  - id: null
-    note: "Set the model you have access to. RECONX has no preferred model."
+  - id: nvidia/nemotron-3-ultra-550b-a55b:free
+    note: "Default. 1,000,000 token context, free."
+  - id: google/gemma-4-31b-it:free
+    note: "Smaller free model."

@@ -1,5 +1,7 @@
 // RECONX local dashboard. All data comes from the local server; nothing is faked.
 
+import { OrbitalGraph, webglAvailable } from "./graph3d.js";
+
 const TOKEN = document.body.dataset.token;
 const $ = (id) => document.getElementById(id);
 
@@ -16,7 +18,18 @@ const state = {
   search: "",
   viewport: { x: 0, y: 0, k: 1 },
   pendingFit: true,
+  graphMode: localStorage.getItem("reconx-graph-mode") === "2d" ? "2d" : "3d",
+  reducedMotion:
+    localStorage.getItem("reconx-motion") === "reduced" ||
+    (!localStorage.getItem("reconx-motion") && window.matchMedia("(prefers-reduced-motion: reduce)").matches),
 };
+
+const WEBGL = webglAvailable();
+if (!WEBGL) state.graphMode = "2d";
+
+let surface3D = null;
+let execution3D = null;
+let activity3D = null;
 
 const KIND_COLOR = {
   target: "#3b82f6",
@@ -138,8 +151,60 @@ function renderOverview() {
   });
 }
 
+function approvalFor(proposal) {
+  const rows = state.scan?.approvals || [];
+  return rows.find((row) => {
+    const item = row.proposal || {};
+    return item.tool === proposal.tool && item.target === proposal.target;
+  });
+}
+
+function renderAI() {
+  const ai = state.ai || {};
+  const analysis = ai.analysis;
+  $("ai-model").textContent = ai.model ? ai.model : ai.enabled ? "enabled" : "off";
+  if (!ai.enabled) {
+    $("ai-body").innerHTML = '<div class="empty">AI operator is disabled. Run: reconx ai enable</div>';
+    return;
+  }
+  if (!analysis) {
+    $("ai-body").innerHTML = '<div class="empty">No AI analysis is recorded for this scan.</div>';
+    return;
+  }
+  if (analysis.available === false) {
+    $("ai-body").innerHTML = `<div class="empty">AI artifact ${esc(analysis.file || "")} is not readable.</div>`;
+    return;
+  }
+  const list = (title, items) =>
+    items && items.length
+      ? `<div class="ai-block"><div class="ai-title">${esc(title)}</div><ul>${items.map((item) => `<li>${esc(item)}</li>`).join("")}</ul></div>`
+      : "";
+  const proposals = (analysis.proposals || []).length
+    ? `<div class="ai-block"><div class="ai-title">Proposed operations</div>${analysis.proposals
+        .map((proposal) => {
+          const approval = approvalFor(proposal);
+          const status = approval ? approval.status : "not created";
+          const cls = status === "approved" ? "ok" : status === "pending" ? "warn" : "muted";
+          return `<div class="ai-proposal"><span class="mono">${esc(proposal.tool)}</span><span>${esc(proposal.target)}</span><span class="chip ${cls}">${esc(status)}</span><span class="sub">${esc(proposal.risk)}</span><span class="sub">${esc(short(proposal.reason || "", 90))}</span></div>`;
+        })
+        .join("")}</div>`
+    : '<div class="ai-block"><div class="ai-title">Proposed operations</div><div class="empty">none</div></div>';
+  const meta = [analysis.model || ai.model, analysis.followup ? "follow-up" : "first pass"]
+    .filter(Boolean)
+    .join(" · ");
+  $("ai-body").innerHTML = `
+    <p class="ai-summary">${esc(analysis.summary || "(no summary)")}</p>
+    <div class="ai-meta small muted">${esc(meta)} · evidence ${esc(analysis.evidence?.sha256?.slice(0, 12) || "—")}</div>
+    ${list("Observations", analysis.observations)}
+    ${list("Gaps", analysis.gaps)}
+    ${list("Tool failures", analysis.tool_failures)}
+    ${list("Next steps", analysis.next_steps)}
+    ${proposals}`;
+}
+
 function renderExecution() {
   const nodes = state.execution.nodes;
+  renderExecutionGraph();
   if (!nodes.length) {
     $("execution-list").innerHTML = '<div class="empty">no workflow nodes recorded for this scan</div>';
     return;
@@ -151,6 +216,86 @@ function renderExecution() {
       return `<div class="exec"><span class="tool">${esc(node.label)}</span><span class="lab" title="${esc(label)}">${esc(short(label, 56))}</span><span class="st ${esc(node.status)}">${esc(node.status)}</span><span class="meta small muted">${esc(node.execution_id ? short(node.execution_id, 14) : "—")}</span></div>`;
     })
     .join("");
+}
+
+function renderExecutionGraph() {
+  const legend = $("execution-legend");
+  if (legend && !legend.dataset.ready) {
+    const items = [
+      ["#2f8f7a", "completed"],
+      ["#3fa9c9", "running"],
+      ["#c4923f", "awaiting approval"],
+      ["#c24a42", "failed"],
+      ["#596a76", "pending"],
+    ];
+    legend.innerHTML = items
+      .map(([tone, label]) => `<span class="legend-item"><i style="background:${tone}"></i>${esc(label)}</span>`)
+      .join("");
+    legend.dataset.ready = "1";
+  }
+  const host = $("execution-graph");
+  if (!host) return;
+  if (!WEBGL) {
+    host.innerHTML = '<div class="graph3d-fallback">WebGL is not available. The stage list below shows the same workflow.</div>';
+    $("execution-stats").textContent = "2D fallback";
+    return;
+  }
+  const graph = ensureExecution3D();
+  graph.setReducedMotion(state.reducedMotion);
+  graph.setActive(state.view === "execution");
+  graph.resize();
+  graph.setData(state.execution);
+  const stats = graph.stats();
+  $("execution-stats").textContent = `${state.execution.nodes.length} stages · ${state.execution.edges.length} links · ${stats.fps} fps`;
+}
+
+let liveRefreshTimer = null;
+
+function scheduleLiveRefresh() {
+  if (!state.scanId || document.hidden || liveRefreshTimer) return;
+  liveRefreshTimer = setTimeout(async () => {
+    liveRefreshTimer = null;
+    try {
+      const base = `/api/scans/${encodeURIComponent(state.scanId)}`;
+      const [scan, surface, execution] = await Promise.all([
+        fetch(base).then((response) => (response.ok ? response.json() : null)),
+        fetch(`${base}/graph`).then((response) => (response.ok ? response.json() : null)),
+        fetch(`${base}/execution`).then((response) => (response.ok ? response.json() : null)),
+      ]);
+      if (scan) state.scan = scan;
+      if (surface) state.surface = surface;
+      if (execution) state.execution = execution;
+      renderHeader();
+      renderOverview();
+      renderFindings();
+      renderAssets();
+      renderApprovals();
+      renderExecution();
+      renderActivityGraph();
+      drawGraph();
+    } catch {
+      // A later event retries with the next snapshot.
+    }
+  }, 900);
+}
+
+function renderActivityGraph() {
+  const host = $("activity-graph");
+  if (!host) return;
+  const last = state.events[state.events.length - 1];
+  $("activity-note").textContent = last
+    ? `last event ${last.ts || ""} · ${state.surface.nodes.length} nodes`
+    : "no events in this snapshot";
+  if (!WEBGL) {
+    host.innerHTML = '<div class="graph3d-fallback">WebGL is not available. The event list below shows live activity.</div>';
+    return;
+  }
+  const graph = ensureActivity3D();
+  graph.setReducedMotion(state.reducedMotion);
+  graph.setActive(state.view === "activity");
+  graph.resize();
+  graph.setData(graphData(false));
+  if (state.selected) graph.select(state.selected);
 }
 
 function renderEvents() {
@@ -268,7 +413,9 @@ function renderReports() {
 function renderAll() {
   renderHeader();
   renderOverview();
+  renderAI();
   renderExecution();
+  renderActivityGraph();
   renderEvents();
   renderFindings();
   renderAssets();
@@ -281,16 +428,73 @@ function renderAll() {
 
 // ---------------------------------------------------------------------- graph
 
-function visibleNodes() {
+function visibleNodes(applySearch = true) {
   return state.surface.nodes.filter((node) => {
     if (node.kind === "finding" && !state.filters.findings) return false;
     if (node.kind === "endpoint" && !state.filters.endpoints) return false;
-    if (state.search) {
+    if (applySearch && state.search) {
       const needle = state.search.toLowerCase();
       return node.label.toLowerCase().includes(needle) || node.kind.includes(needle);
     }
     return true;
   });
+}
+
+function graphData(applySearch = false) {
+  const nodes = visibleNodes(applySearch);
+  const allowed = new Set(nodes.map((node) => node.id));
+  return {
+    nodes,
+    edges: state.surface.edges.filter((edge) => allowed.has(edge.source) && allowed.has(edge.target)),
+  };
+}
+
+function make3D(hostId, mode, onSelect) {
+  if (!WEBGL) return null;
+  return new OrbitalGraph($(hostId), { mode, onSelect, reducedMotion: state.reducedMotion });
+}
+
+function selectFromGraph(id) {
+  if (id == null) clearSelection();
+  else selectNode(id, { fromGraph: true });
+}
+
+function ensureSurface3D() {
+  if (!surface3D && WEBGL) surface3D = make3D("graph3d", "surface", selectFromGraph);
+  return surface3D;
+}
+
+function ensureExecution3D() {
+  if (!execution3D && WEBGL) execution3D = make3D("execution-graph", "execution", () => {});
+  return execution3D;
+}
+
+function ensureActivity3D() {
+  if (!activity3D && WEBGL) activity3D = make3D("activity-graph", "surface", selectFromGraph);
+  return activity3D;
+}
+
+function updateGraphStats() {
+  if (!surface3D) return;
+  const stats = surface3D.stats();
+  const el = $("graph3d-stats");
+  if (el) el.textContent = `${stats.fps} fps · ${stats.drawCalls} calls · ${stats.triangles.toLocaleString()} tris`;
+}
+
+function graphModeLabel() {
+  const button = $("graph-mode");
+  button.textContent = state.graphMode === "3d" ? "3D" : "2D";
+  button.setAttribute("aria-pressed", state.graphMode === "3d" ? "true" : "false");
+  button.disabled = !WEBGL;
+  button.title = WEBGL ? "Switch between 3D and 2D" : "WebGL is not available; using 2D";
+  const motion = $("graph-motion");
+  motion.textContent = state.reducedMotion ? "Motion: reduced" : "Motion: full";
+  motion.setAttribute("aria-pressed", state.reducedMotion ? "true" : "false");
+  document.body.classList.toggle("reduced-motion", state.reducedMotion);
+  if (!WEBGL) {
+    $("graph3d-fallback").hidden = false;
+    $("graph3d-fallback").textContent = "WebGL is not available. Showing the 2D graph.";
+  }
 }
 
 function layout(nodes) {
@@ -351,6 +555,34 @@ function layout(nodes) {
 }
 
 function drawGraph() {
+  const svg = $("graph");
+  if (!svg) return;
+  graphModeLabel();
+  const host = $("graph3d");
+  if (WEBGL && state.graphMode === "3d") {
+    host.hidden = false;
+    svg.setAttribute("hidden", "");
+    $("minimap").setAttribute("hidden", "");
+    const graph = ensureSurface3D();
+    graph.setActive(true);
+    graph.resize();
+    graph.setReducedMotion(state.reducedMotion);
+    const data = graphData(false);
+    graph.setData(data);
+    graph.setSearch(state.search);
+    if (state.selected) graph.select(state.selected);
+    $("graph-count").textContent = `${data.nodes.length} nodes · ${data.edges.length} edges`;
+    updateGraphStats();
+    return;
+  }
+  host.hidden = true;
+  svg.removeAttribute("hidden");
+  $("minimap").removeAttribute("hidden");
+  surface3D?.setActive(false);
+  drawGraphSvg();
+}
+
+function drawGraphSvg() {
   const svg = $("graph");
   if (!svg) return;
   const nodes = visibleNodes();
@@ -466,7 +698,14 @@ function renderLegend() {
   legend.dataset.ready = "1";
 }
 
-function selectNode(id) {
+function clearSelection() {
+  state.selected = null;
+  surface3D?.select(null);
+  const detail = $("detail");
+  if (detail) detail.innerHTML = '<p class="muted small">Select a node to inspect it.</p>';
+}
+
+function selectNode(id, opts = {}) {
   const node = state.surface.nodes.find((item) => item.id === id);
   if (!node) return;
   state.selected = id;
@@ -486,6 +725,9 @@ function selectNode(id) {
   $("detail").innerHTML = `<h3>Selected node</h3><dl>${rows
     .map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(short(value, 120))}</dd>`)
     .join("")}</dl>`;
+  if (opts.fromGraph) return;
+  surface3D?.select(id);
+  activity3D?.select(id);
   drawGraph();
 }
 
@@ -536,7 +778,11 @@ function connect() {
   socket.addEventListener("message", (message) => {
     const payload = JSON.parse(message.data);
     if (payload.type === "snapshot") applySnapshot(payload);
-    if (payload.type === "events") payload.events.forEach(applyEvent);
+    if (payload.type === "events") {
+      payload.events.forEach(applyEvent);
+      activity3D?.notifyActivity();
+      scheduleLiveRefresh();
+    }
     if (payload.type === "summary") {
       if (state.scan && payload.counts) {
         state.scan.counts = payload.counts;
@@ -544,6 +790,7 @@ function connect() {
         renderHeader();
         renderOverview();
       }
+      scheduleLiveRefresh();
     }
   });
   socket.addEventListener("close", () => {
@@ -563,7 +810,12 @@ function activateView(view) {
   document.querySelectorAll(".view").forEach((element) => element.classList.remove("active"));
   $(`view-${view}`).classList.add("active");
   state.view = view;
+  surface3D?.setActive(view === "surface");
+  execution3D?.setActive(view === "execution");
+  activity3D?.setActive(view === "activity");
   if (view === "surface") drawGraph();
+  if (view === "execution") renderExecutionGraph();
+  if (view === "activity") renderActivityGraph();
 }
 
 document.querySelectorAll(".nav-item").forEach((item) => {
@@ -578,6 +830,7 @@ window.addEventListener("hashchange", () => activateView(location.hash.slice(1) 
 
 $("graph-search").addEventListener("input", (event) => {
   state.search = event.target.value.trim();
+  surface3D?.setSearch(state.search);
   drawGraph();
 });
 $("filter-findings").addEventListener("change", (event) => {
@@ -588,13 +841,34 @@ $("filter-endpoints").addEventListener("change", (event) => {
   state.filters.endpoints = event.target.checked;
   drawGraph();
 });
+$("graph-mode").addEventListener("click", () => {
+  if (!WEBGL) return;
+  state.graphMode = state.graphMode === "3d" ? "2d" : "3d";
+  localStorage.setItem("reconx-graph-mode", state.graphMode);
+  drawGraph();
+});
+$("graph-motion").addEventListener("click", () => {
+  state.reducedMotion = !state.reducedMotion;
+  localStorage.setItem("reconx-motion", state.reducedMotion ? "reduced" : "full");
+  surface3D?.setReducedMotion(state.reducedMotion);
+  execution3D?.setReducedMotion(state.reducedMotion);
+  activity3D?.setReducedMotion(state.reducedMotion);
+  graphModeLabel();
+});
 $("graph-reset").addEventListener("click", () => {
   state.viewport = { x: 0, y: 0, k: 1 };
   state.search = "";
+  state.selected = null;
   $("graph-search").value = "";
+  surface3D?.resetLayout();
+  surface3D?.setSearch("");
   drawGraph();
 });
 $("graph-fit").addEventListener("click", () => {
+  if (surface3D && state.graphMode === "3d" && WEBGL) {
+    surface3D.fit();
+    return;
+  }
   state.pendingFit = true;
   drawGraph();
 });
@@ -688,7 +962,36 @@ setInterval(() => {
   $("clock").textContent = new Date().toISOString().slice(11, 19) + " UTC";
 }, 1000);
 
+window.__reconx = {
+  state,
+  get surface3D() { return surface3D; },
+  get execution3D() { return execution3D; },
+  get activity3D() { return activity3D; },
+  webgl: WEBGL,
+};
+
+window.addEventListener("resize", () => {
+  surface3D?.resize();
+  execution3D?.resize();
+  activity3D?.resize();
+});
+
+window.addEventListener("beforeunload", () => {
+  surface3D?.dispose();
+  execution3D?.dispose();
+  activity3D?.dispose();
+});
+
+setInterval(() => {
+  if (state.view === "surface") updateGraphStats();
+  if (state.view === "execution" && execution3D) {
+    const stats = execution3D.stats();
+    $("execution-stats").textContent = `${state.execution.nodes.length} stages · ${state.execution.edges.length} links · ${stats.fps} fps`;
+  }
+}, 2000);
+
 (async function boot() {
+  graphModeLabel();
   const params = new URLSearchParams(location.search);
   const scans = await (await fetch("/api/scans")).json();
   state.scanId = params.get("scan") || scans.active || scans.scans[0]?.id || null;

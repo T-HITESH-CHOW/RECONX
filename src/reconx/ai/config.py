@@ -11,12 +11,16 @@ from reconx.utils.redact import mask_secret
 
 ENV_FILE = Path(".env")
 
+# Free OpenRouter model. Keep this model (or another `:free` one) so a scan never
+# spends money without an explicit operator choice.
+DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
+
 
 @dataclass
 class AISettings:
     enabled: bool = False
     api_key: str = field(default="", repr=False)
-    model: str = ""
+    model: str = DEFAULT_MODEL
     timeout: float = 60.0
     max_tokens: int = 4096
     max_attempts: int = 2
@@ -79,7 +83,7 @@ def load_ai_settings(env_path: Path | None = None) -> AISettings:
     return AISettings(
         enabled=enabled,
         api_key=get("OPENROUTER_API_KEY", ""),
-        model=get("OPENROUTER_MODEL", ""),
+        model=get("OPENROUTER_MODEL", "") or DEFAULT_MODEL,
         timeout=timeout,
         max_tokens=max_tokens,
         max_attempts=max_attempts,

@@ -13,11 +13,14 @@ from reconx.ai.schemas import Analysis, ProposedAction
 
 
 class FakeModels:
-    def __init__(self, ids=("vendor/model",)):
+    def __init__(self, ids=("vendor/model",), pricing=None):
         self.ids = ids
+        self.pricing = pricing
 
     def list(self):
-        return SimpleNamespace(data=[SimpleNamespace(id=item) for item in self.ids])
+        return SimpleNamespace(
+            data=[SimpleNamespace(id=item, pricing=self.pricing) for item in self.ids]
+        )
 
 
 class FakeChat:
@@ -139,6 +142,27 @@ def test_connection_reports_unknown_model():
     assert result["model_available"] is False
 
 
+def test_connection_reports_a_free_model():
+    settings = AISettings(enabled=True, api_key="test-key-not-a-secret", model="vendor/model")
+    client = OpenRouterClient(
+        settings,
+        client=SimpleNamespace(models=FakeModels(pricing={"prompt": "0", "completion": "0"})),
+    )
+    result = client.test_connection()
+    assert result["free"] is True
+
+
+def test_connection_reports_a_paid_model():
+    settings = AISettings(enabled=True, api_key="test-key-not-a-secret", model="vendor/model")
+    client = OpenRouterClient(
+        settings,
+        client=SimpleNamespace(
+            models=FakeModels(pricing={"prompt": "0.000001", "completion": "0.000002"})
+        ),
+    )
+    assert client.test_connection()["free"] is False
+
+
 def test_analyze_builds_request_and_validates():
     payload = {
         "summary": "Two hosts are live.",
@@ -216,6 +240,76 @@ def test_analyze_does_not_retry_an_authentication_error():
     with pytest.raises(AIError, match="401"):
         client.analyze(SYSTEM_PROMPT, "evidence")
     assert len(chat.calls) == 1
+
+
+def test_analyze_waits_between_retries(monkeypatch):
+    import reconx.ai.provider as provider
+
+    waits: list[float] = []
+    monkeypatch.setattr(provider.time, "sleep", lambda seconds: waits.append(seconds))
+    payload = {"summary": "ok"}
+    settings = AISettings(
+        enabled=True, api_key="test-key-not-a-secret", model="vendor/model", max_attempts=3
+    )
+    chat = FakeChat(sequence=["no json", "still no json", json.dumps(payload)])
+    client = OpenRouterClient(
+        settings, client=SimpleNamespace(chat=SimpleNamespace(completions=chat))
+    )
+    analysis, usage = client.analyze(SYSTEM_PROMPT, "evidence")
+    assert analysis.summary == "ok"
+    assert usage["attempts"] == 3
+    assert waits == [0.5, 1.0]
+
+
+def test_rate_limit_and_timeout_are_retried(monkeypatch):
+    import reconx.ai.provider as provider
+
+    monkeypatch.setattr(provider.time, "sleep", lambda seconds: None)
+    payload = {"summary": "ok"}
+    settings = AISettings(
+        enabled=True, api_key="test-key-not-a-secret", model="vendor/model", max_attempts=3
+    )
+    chat = FakeChat(
+        sequence=[
+            RuntimeError("429 rate limit exceeded"),
+            RuntimeError("Request timed out."),
+            json.dumps(payload),
+        ]
+    )
+    client = OpenRouterClient(
+        settings, client=SimpleNamespace(chat=SimpleNamespace(completions=chat))
+    )
+    analysis, usage = client.analyze(SYSTEM_PROMPT, "evidence")
+    assert analysis.summary == "ok"
+    assert usage["attempts"] == 3
+
+
+def test_invalid_schema_is_repaired_on_the_next_attempt(monkeypatch):
+    import reconx.ai.provider as provider
+
+    monkeypatch.setattr(provider.time, "sleep", lambda seconds: None)
+    good = {"summary": "ok", "proposals": []}
+    bad = {"summary": "ok", "proposals": [{"tool": "curl", "target": "example.com"}]}
+    settings = AISettings(
+        enabled=True, api_key="test-key-not-a-secret", model="vendor/model", max_attempts=2
+    )
+    chat = FakeChat(sequence=[json.dumps(bad), json.dumps(good)])
+    client = OpenRouterClient(
+        settings, client=SimpleNamespace(chat=SimpleNamespace(completions=chat))
+    )
+    analysis, usage = client.analyze(SYSTEM_PROMPT, "evidence")
+    assert analysis.proposals == []
+    assert usage["attempts"] == 2
+    assert "Reply again" in chat.calls[1]["messages"][1]["content"]
+
+
+def test_unknown_model_is_reported():
+    settings = AISettings(enabled=True, api_key="test-key-not-a-secret", model="missing/model")
+    result = OpenRouterClient(
+        settings, client=SimpleNamespace(models=FakeModels(("other/model",)))
+    ).test_connection()
+    assert result["ok"] is True
+    assert result["model_available"] is False
 
 
 def test_evidence_is_fenced_and_capped():

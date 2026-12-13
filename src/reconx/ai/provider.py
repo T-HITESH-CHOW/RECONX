@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 from reconx.ai.config import AISettings
 from reconx.ai.schemas import Analysis
@@ -45,10 +46,34 @@ class AIError(ReconxError):
 
 
 def _repair(text: str) -> str:
-    """Safe repairs: strip BOM, comments and trailing commas. Never invents data."""
+    """Safe repairs: strip a BOM and trailing commas. Never invents data."""
     cleaned = text.replace("\ufeff", "").strip()
     cleaned = _TRAILING_COMMA.sub(r"\1", cleaned)
     return cleaned
+
+
+def _is_free(pricing: object) -> bool | None:
+    """True when the provider lists zero cost, None when pricing is not listed."""
+    if pricing is None:
+        return None
+
+    def value(name: str) -> float | None:
+        raw = pricing.get(name) if isinstance(pricing, dict) else getattr(pricing, name, None)
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
+
+    prices = [value("prompt"), value("completion"), value("request")]
+    known = [price for price in prices if price is not None]
+    if not known:
+        return None
+    return all(price == 0 for price in known)
+
+
+def _backoff(attempt: int) -> None:
+    """Short bounded wait before a retry. attempt is 1-based."""
+    time.sleep(min(0.5 * (2 ** (attempt - 1)), 4.0))
 
 
 def extract_json(text: str) -> dict:
@@ -118,12 +143,19 @@ class OpenRouterClient:
             models = client.models.list()
         except Exception as exc:  # noqa: BLE001 - reported to the operator
             raise AIError(f"OpenRouter connection failed: {redact_text(str(exc))}") from exc
-        ids = [getattr(item, "id", "") for item in getattr(models, "data", [])]
+        entries = list(getattr(models, "data", []) or [])
+        ids = [getattr(item, "id", "") for item in entries]
+        free = None
+        for item in entries:
+            if getattr(item, "id", "") == self.settings.model:
+                free = _is_free(getattr(item, "pricing", None))
+                break
         return {
             "ok": True,
             "model_available": self.settings.model in ids if ids else None,
             "model": self.settings.model,
             "models_seen": len(ids),
+            "free": free,
         }
 
     def analyze(self, system_prompt: str, user_prompt: str) -> tuple[Analysis, dict]:
@@ -144,6 +176,7 @@ class OpenRouterClient:
                 if attempt >= attempts:
                     raise AIError(f"AI request failed after {attempts} attempts: {exc}") from exc
                 log.warning("AI attempt %s failed, retrying: %s", attempt, exc)
+                _backoff(attempt)
                 continue
             usage = {**usage, "attempts": attempt}
             return analysis, usage

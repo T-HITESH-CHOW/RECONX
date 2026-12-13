@@ -515,7 +515,66 @@ def ai_test() -> None:
     except AIError as exc:
         console.print(f"[red]FAIL[/red] {exc}")
         raise typer.Exit(1) from exc
+    if result.get("model_available") is False:
+        console.print(
+            f"[red]FAIL[/red] the key works, but the model {settings.model!r} is not "
+            "listed by the provider. Set OPENROUTER_MODEL to an available model."
+        )
+        raise typer.Exit(1)
+    if result.get("free") is False:
+        console.print(
+            "[red]FAIL[/red] this model is not free. RECONX uses free models only; "
+            "set OPENROUTER_MODEL to a model whose id ends in :free."
+        )
+        raise typer.Exit(1)
     console.print(f"[green]Connected.[/green] {result}")
+
+
+@ai_app.command("analyze")
+def ai_analyze(
+    scan_id: str = typer.Argument(..., help="Scan with stored evidence to analyze."),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Run one live analysis against stored evidence. Nothing is executed."""
+    from reconx.ai.workflow import AIWorkflow
+
+    settings = _settings(config)
+    _ensure_database(settings)
+    scan = _resolve_scan(settings, scan_id)
+    ai_settings = load_ai_settings()
+    if not ai_settings.configured:
+        console.print("[red]AI is not configured.[/red] Run: reconx setup")
+        raise typer.Exit(2)
+    if not ai_settings.enabled:
+        console.print("[yellow]AI_ENABLED is false; this reads evidence only.[/yellow]")
+    console.print(f"model: {ai_settings.model}")
+    try:
+        analysis, usage, error = AIWorkflow(ai_settings, settings.database_url).run(scan.id)
+    except Exception as exc:  # noqa: BLE001 - shown to the operator
+        console.print(f"[red]FAIL[/red] {exc}")
+        raise typer.Exit(1) from exc
+    if error or analysis is None:
+        console.print(f"[red]FAIL[/red] {error or 'no analysis'}")
+        raise typer.Exit(1)
+    console.print(f"[green]Analysis OK[/green] · {analysis.summary or '(no summary)'}")
+    if usage:
+        console.print(f"usage: {usage}")
+    for title, items in (
+        ("observations", analysis.observations),
+        ("gaps", analysis.gaps),
+        ("tool failures", analysis.tool_failures),
+        ("next steps", analysis.next_steps),
+    ):
+        for item in items:
+            console.print(f"  {title}: {item}")
+    if not analysis.proposals:
+        console.print("proposals: none")
+    for proposal in analysis.proposals:
+        console.print(
+            f"  proposal: {proposal.tool} {proposal.target} "
+            f"risk={proposal.risk} reason={proposal.reason[:80]}"
+        )
+    console.print("Nothing was executed. Approvals are created only by a scan run.")
 
 
 @ai_app.command("enable")

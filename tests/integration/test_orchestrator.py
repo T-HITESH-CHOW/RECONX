@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from reconx.ai.config import AISettings
-from reconx.core.enums import ApprovalStatus, ScanStatus
+from reconx.ai.schemas import Analysis
+from reconx.core.enums import ApprovalKind, ApprovalStatus, EventType, ScanStatus
 from reconx.core.orchestrator import Orchestrator
 from reconx.core.runner import Runner
 from reconx.database import repositories as repo
@@ -65,14 +67,14 @@ def new_scan(settings, scope: Scope):
     )
 
 
-def make_orchestrator(settings, scan_id, tool_settings=None):
+def make_orchestrator(settings, scan_id, tool_settings=None, ai_settings=None):
     runner = Runner()
     registry = ToolRegistry(runner, tool_settings or {})
     return Orchestrator(
         settings,
         scan_id,
         registry=registry,
-        ai_settings=AISettings(enabled=False),
+        ai_settings=ai_settings or AISettings(enabled=False),
     )
 
 
@@ -123,7 +125,7 @@ def test_execution_graph_is_rebuilt_from_database(settings):
     assert graph.number_of_nodes() >= 7
     assert graph.number_of_edges() >= 6
     labels = {attrs["label"] for _, attrs in graph.nodes(data=True)}
-    assert {"subfinder", "dnsx", "httpx", "ai"} <= labels
+    assert {"subfinder", "dnsx", "httpx", "ai analysis"} <= labels
     rendered = render_execution_graph(graph)
     assert "subfinder" in rendered
     assert "[x]" in rendered
@@ -218,6 +220,97 @@ def test_pause_is_honoured_between_stages(settings):
 
     final = asyncio.run(scenario())
     assert final == ScanStatus.COMPLETED
+
+
+def test_proposal_options_cannot_widen_scope(settings):
+    scope = Scope.from_rules(["example.com"])
+    scan = new_scan(settings, scope)
+    orchestrator = make_orchestrator(settings, scan.id)
+    approval = SimpleNamespace(id="approval_test")
+    proposal = {
+        "tool": "httpx",
+        "target": "http://www.example.com",
+        "options": {
+            "targets": ["http://evil.test", "http://www.example.com"],
+            "wordlist": "/etc/passwd",
+            "url": "http://evil.test",
+            "severity": "high",
+            "depth": 2,
+        },
+    }
+    ctx = orchestrator._context_for_proposal(approval, proposal, scope)  # noqa: SLF001
+    assert ctx.options["targets"] == ["http://www.example.com"]
+    assert "wordlist" not in ctx.options
+    assert "url" not in ctx.options
+    assert ctx.options["severity"] == "high"
+    assert ctx.options["depth"] == 2
+
+
+@pytest.mark.usefixtures("fake_bin")
+def test_approved_proposal_runs_and_ai_followup_sees_results(settings, monkeypatch):
+    import reconx.core.orchestrator as orchestrator_module
+
+    calls = {"n": 0}
+
+    class FakeAIWorkflow:
+        def __init__(self, ai_settings, database_url):
+            self.evidence = {}
+
+        def run(self, scan_id):
+            calls["n"] += 1
+            self.evidence = {
+                "scan": {"counts": {"assets": 3, "endpoints": 2}},
+                "asset_total": 3,
+                "endpoint_total": 2,
+            }
+            return Analysis(summary=f"pass {calls['n']}"), {"total_tokens": 25}, None
+
+    monkeypatch.setattr(orchestrator_module, "AIWorkflow", FakeAIWorkflow)
+    scope = Scope.from_rules(["example.com"])
+    scan = new_scan(settings, scope)
+    approval = repo.create_approval(
+        settings.database_url,
+        scan.id,
+        kind=ApprovalKind.AI_PROPOSAL,
+        title="AI: httpx http://www.example.com",
+        proposal={
+            "tool": "httpx",
+            "target": "http://www.example.com",
+            "options": {"targets": ["http://www.example.com"]},
+            "executed": False,
+        },
+    )
+    assert repo.decide_approval(settings.database_url, approval.id, ApprovalStatus.APPROVED)
+
+    ai_settings = AISettings(enabled=True, api_key="test-key-not-a-secret", model="vendor/model")
+    final = asyncio.run(make_orchestrator(settings, scan.id, ai_settings=ai_settings).run())
+    assert final == ScanStatus.COMPLETED
+    assert calls["n"] == 2
+
+    events = repo.list_events(settings.database_url, scan.id)
+    completed = [event for event in events if event.type == EventType.AI_ANALYSIS_COMPLETED]
+    followups = [
+        event
+        for event in completed
+        if json.loads(event.payload_json or "{}").get("followup") is True
+    ]
+    assert len(completed) == 2
+    assert len(followups) == 1
+
+    node_ids = {node.id for node in repo.list_workflow_nodes(settings.database_url, scan.id)}
+    assert f"ai@{scan.id}" in node_ids
+    assert f"ai:followup@{scan.id}" in node_ids
+
+    artifacts = repo.list_artifacts(settings.database_url, scan.id)
+    analysis_artifacts = [a for a in artifacts if a.kind == "ai_analysis"]
+    assert len(analysis_artifacts) == 2
+    first = json.loads(
+        (settings.workspace.artifacts_dir / scan.id / "ai-analysis.json").read_text()
+    )
+    assert len(first["evidence"]["sha256"]) == 64
+    assert first["evidence"]["scan_id"] == scan.id
+    approval_row = repo.get_approval(settings.database_url, approval.id)
+    assert json.loads(approval_row.proposal_json)["executed"] is True
 
 
 @pytest.mark.usefixtures("fake_bin")

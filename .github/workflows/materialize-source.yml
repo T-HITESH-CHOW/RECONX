@@ -1,0 +1,37 @@
+name: materialize-source
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    if: ${{ !contains(github.event.head_commit.message, '[materialized]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Import the RECONX source tree
+        env:
+          SOURCE_URL: https://files.catbox.moe/j2k38b.xz
+          SOURCE_SHA256: 9105ef6c24b201f40075da5364f1fbb38086beb0cfdae2e61e91a46de035cc1e
+        run: |
+          set -euo pipefail
+          curl -fsSL "$SOURCE_URL" -o /tmp/src.tar.xz
+          echo "$SOURCE_SHA256  /tmp/src.tar.xz" | sha256sum -c -
+          # Drop every tracked file first: an outdated file that is absent from
+          # the archive must disappear, not linger from the checkout.
+          git ls-files -z | xargs -0 rm -f
+          tar -xJf /tmp/src.tar.xz -C "$GITHUB_WORKSPACE"
+          # The runner token cannot create workflow files, so they are added
+          # through the repository API after this import.
+          rm -rf .github/workflows
+          git config user.name "RECONX"
+          git config user.email "noreply@users.noreply.github.com"
+          git add -A
+          git commit -m "Import the RECONX source tree [materialized]"
+          git push origin HEAD:main

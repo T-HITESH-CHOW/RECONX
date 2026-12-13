@@ -33,3 +33,6 @@ reconic_output/
 .idea/
 .vscode/
 .DS_Store
+
+# Local screenshots and browser artifacts
+dashboard-*.png

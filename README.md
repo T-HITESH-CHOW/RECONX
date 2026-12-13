@@ -143,16 +143,22 @@ The AI operator is optional and off by default. Core reconnaissance works withou
 | Human approval before execution | Implemented; every proposal creates an approval row |
 | Follow-up pass after approved operations | Implemented; one bounded pass per scan |
 | Dashboard AI panel and `reconx ai analyze` | Implemented |
-| Real completion with an OpenRouter key | **Not verified in this environment** (no key) |
+| Real completion with an OpenRouter key | **Not verified:** no OpenRouter API key was available in the validation environment |
 
 **Configuration**
 
+Copy the example file:
+
 ```bash
 cp .env.example .env
-# edit .env:
-# AI_ENABLED=true
-# OPENROUTER_API_KEY=your-key-here
-# OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+```
+
+Then set these values in `.env` (the example file has them commented out):
+
+```ini
+AI_ENABLED=true
+OPENROUTER_API_KEY=your-key-here
+OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 ```
 
 | Variable | Default | Meaning |
@@ -256,16 +262,20 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 pip install -e .
-
-reconx doctor
-reconx tools check
 ```
 
-Kali ships most ProjectDiscovery tools in `apt`:
+Kali ships most ProjectDiscovery tools in `apt`. Install them and `waymore`:
 
 ```bash
 sudo apt install -y subfinder dnsx httpx-toolkit katana nuclei gowitness
 pip install waymore
+```
+
+Then check the environment:
+
+```bash
+reconx doctor
+reconx tools check
 ```
 
 Kali names ProjectDiscovery httpx `httpx-toolkit`. RECONX detects both names. If not,
@@ -284,8 +294,8 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 pip install -e .
 
+export PATH="$PATH:$(go env GOPATH)/bin"
 echo 'export PATH="$PATH:$(go env GOPATH)/bin"' >> ~/.bashrc
-source ~/.bashrc
 go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
 go install -v github.com/projectdiscovery/dnsx/cmd/dnsx@latest
 go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
@@ -293,14 +303,22 @@ go install github.com/projectdiscovery/katana/cmd/katana@latest
 go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
 go install github.com/ffuf/ffuf/v2@latest
 go install github.com/sensepost/gowitness@latest
-pipx install waymore
+pip install waymore
 ```
 
 ### AI extra
 
+Install the AI dependencies with one of these commands.
+
+Option 1, from the requirements file:
+
 ```bash
 pip install -r requirements-ai.txt
-# or
+```
+
+Option 2, editable install with the `ai` extra:
+
+```bash
 pip install -e ".[ai]"
 ```
 
@@ -528,7 +546,8 @@ Test evidence:
   against a local lab; gowitness 3.2.2 version probe only (no Chrome); nuclei 3.11.1
   version probe only; waymore not installed.
 
-**Not verified:** live OpenRouter completion (no key), nuclei template execution,
+**Not verified:** live OpenRouter completion (no OpenRouter API key was available in the
+validation environment), nuclei template execution,
 gowitness screenshots, a real waymore run, Burp/Caido against live servers, Windows and
 macOS, and PostgreSQL migrations. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
@@ -573,7 +592,11 @@ source .venv/bin/activate
 pip install -r requirements.txt
 pip install -r requirements-ai.txt
 pip install -e ".[dev]"
+```
 
+Run the checks:
+
+```bash
 pytest
 ruff check .
 ruff format --check .

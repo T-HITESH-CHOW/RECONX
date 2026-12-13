@@ -1,0 +1,166 @@
+"""Tests for the local dashboard server."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from reconx.core.enums import ScanStatus
+from reconx.dashboard.server import create_app
+from reconx.database import repositories as repo
+from reconx.database.session import init_db
+from reconx.scope.models import Scope
+
+
+@pytest.fixture()
+def seeded(tmp_path):
+    url = f"sqlite:///{tmp_path / 'reconx.db'}"
+    init_db(url)
+    scope = Scope.from_rules(["example.com"], allow_private=True)
+    scan = repo.create_scan(url, target="example.com", target_type="domain", scope=scope.to_dict())
+    assets = {}
+    for kind, value in (
+        ("domain", "example.com"),
+        ("subdomain", "www.example.com"),
+        ("ip", "203.0.113.10"),
+    ):
+        assets[value] = repo.upsert_asset(url, scan.id, kind=kind, value=value, source="subfinder")
+    repo.add_relation(
+        url, scan.id, assets["www.example.com"].id, assets["203.0.113.10"].id, "resolves_to"
+    )
+    repo.upsert_endpoint(
+        url,
+        scan.id,
+        endpoint_url="https://www.example.com/admin",
+        method="GET",
+        status_code=403,
+        content_type="text/html",
+        source="ffuf",
+    )
+    return url, scan
+
+
+@pytest.fixture()
+def client(seeded):
+    url, scan = seeded
+    app = create_app(url, scan.id, token="test-token", workspace=None)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
+        yield test_client, url, scan
+
+
+def test_index_injects_the_token(client):
+    test_client, _, _ = client
+    response = test_client.get("/")
+    assert response.status_code == 200
+    assert "test-token" in response.text
+    assert "RECONX" in response.text
+
+
+def test_non_local_host_is_rejected(seeded):
+    url, scan = seeded
+    app = create_app(url, scan.id, token="t")
+    with TestClient(app, base_url="http://example.test") as remote:
+        assert remote.get("/api/health").status_code == 403
+
+
+def test_scan_list_and_detail(client):
+    test_client, _, scan = client
+    listing = test_client.get("/api/scans").json()
+    assert [item["id"] for item in listing["scans"]] == [scan.id]
+    detail = test_client.get(f"/api/scans/{scan.id}").json()
+    assert detail["target"] == "example.com"
+    assert detail["counts"]["assets"] == 3
+    assert detail["counts"]["endpoints"] == 1
+
+
+def test_snapshot_has_graph_backed_by_rows(client):
+    test_client, _, scan = client
+    snapshot = test_client.get(f"/api/scans/{scan.id}/snapshot").json()
+    kinds = {node["kind"] for node in snapshot["surface"]["nodes"]}
+    assert {"target", "subdomain", "ip", "endpoint"} <= kinds
+    labels = {node["label"] for node in snapshot["surface"]["nodes"]}
+    assert "www.example.com" in labels
+    assert "https://www.example.com/admin" in labels
+    assert snapshot["events"] == []
+    assert snapshot["scan"]["id"] == scan.id
+
+
+def test_graph_filters_findings(client):
+    test_client, _, scan = client
+    graph = test_client.get(f"/api/scans/{scan.id}/graph?findings=false").json()
+    assert all(node["kind"] != "finding" for node in graph["nodes"])
+
+
+def test_events_are_ordered_and_incremental(client):
+    test_client, url, scan = client
+    from reconx.core.enums import EventType
+    from reconx.core.events import Emitter
+
+    emitter = Emitter(url, scan.id)
+    emitter.emit(EventType.SCAN_STARTED)
+    emitter.emit(EventType.ASSET_DISCOVERED, value="www.example.com")
+    payload = test_client.get(f"/api/scans/{scan.id}/events").json()
+    seqs = [event["seq"] for event in payload["events"]]
+    assert seqs == sorted(seqs)
+    assert [event["type"] for event in payload["events"]] == ["SCAN_STARTED", "ASSET_DISCOVERED"]
+    latest = test_client.get(f"/api/scans/{scan.id}/events?after={seqs[-1]}").json()
+    assert latest["events"] == []
+
+
+def test_control_needs_token_and_changes_status(client):
+    test_client, url, scan = client
+    assert (
+        test_client.post(f"/api/scans/{scan.id}/control", json={"action": "pause"}).status_code
+        == 403
+    )
+    response = test_client.post(
+        f"/api/scans/{scan.id}/control",
+        json={"action": "pause"},
+        headers={"x-reconx-token": "test-token"},
+    )
+    assert response.status_code == 200
+    assert repo.get_scan(url, scan.id).status == ScanStatus.PAUSED
+
+
+def test_approval_decision_is_persisted(client):
+    test_client, url, scan = client
+    approval = repo.create_approval(
+        url, scan.id, kind="intense_tool", title="Run nuclei", proposal={"tool": "nuclei"}
+    )
+    response = test_client.post(
+        f"/api/approvals/{approval.id}",
+        json={"decision": "approve"},
+        headers={"x-reconx-token": "test-token"},
+    )
+    assert response.status_code == 200
+    assert repo.get_approval(url, approval.id).status == "approved"
+    again = test_client.post(
+        f"/api/approvals/{approval.id}",
+        json={"decision": "approve"},
+        headers={"x-reconx-token": "test-token"},
+    )
+    assert again.status_code == 409
+
+
+def test_websocket_sends_snapshot(client):
+    test_client, url, scan = client
+    with test_client.websocket_connect(f"/ws/{scan.id}") as socket:
+        message = json.loads(socket.receive_text())
+        assert message["type"] == "snapshot"
+        assert message["scan"]["id"] == scan.id
+        assert message["surface"]["nodes"]
+
+
+def test_websocket_rejects_unknown_scan(client):
+    test_client, _, _ = client
+    with pytest.raises(WebSocketDisconnect):
+        with test_client.websocket_connect("/ws/scan_missing") as socket:
+            socket.receive_text()
+
+
+def test_report_endpoint_stays_inside_workspace(client):
+    test_client, _, scan = client
+    assert test_client.get(f"/api/reports/{scan.id}/0").status_code == 404

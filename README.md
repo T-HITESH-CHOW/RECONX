@@ -22,7 +22,8 @@ pipeline, stored history, and human approval for every active step.
   evidence in SQLite. Retries never overwrite earlier results.
 - **Human control**: approve, reject, pause, resume and cancel. `ffuf` and `nuclei`
   always need approval.
-- **Three views** (execution graph, attack surface, timeline) and Markdown/HTML reports.
+- **Three terminal views** (execution graph, attack surface, timeline), a local
+  browser dashboard with a live attack-surface graph, and Markdown/HTML reports.
 - **Optional AI operator** on OpenRouter, off by default, limited to an allowlist of
   tools and checked proposals.
 
@@ -76,6 +77,19 @@ Every command below also works as `python run.py <command>`.
 python run.py setup      # optional AI setup, tool detection, database migrations
 python run.py doctor     # checks Python, packages, workspace, database, tools, AI
 ```
+
+## Live dashboard
+
+```bash
+python run.py scan run example.com --yes   # create, run and open the dashboard
+python run.py dashboard                    # open the newest scan
+python run.py dashboard --port 9000 --no-browser
+```
+
+The dashboard runs at `http://127.0.0.1:8765/` and reads the same database as the
+CLI: overview, attack-surface graph, execution graph, live events, findings,
+approvals and reports. It is optional, binds to localhost only, and needs the
+per-page token for every state change. See `docs/dashboard.md`.
 
 `doctor` prints `PASS`, `WARNING`, `FAIL` or `OPTIONAL`. A missing optional tool is a
 warning, and an uninitialized database is a warning too. `doctor` is read-only: it never

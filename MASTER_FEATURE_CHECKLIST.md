@@ -88,10 +88,12 @@ not verified against a live service.
 - [x] Tool detection and install guidance (D, T)
 - [x] Custom executable paths (D, T)
 - [x] No Docker requirement (D)
+- [x] Local browser dashboard, localhost only (D, T, checked by hand)
+- [x] `scan run` one-step create and run (D, T)
 
 ## Delivery
 
 - [x] Automated test suite, no network, no paid API (D, T)
 - [x] CI workflow (D)
 - [x] Documentation set (D)
-- [ ] Published to GitHub (see final report)
+- [x] Published to GitHub (D, T by CI and a fresh clone)

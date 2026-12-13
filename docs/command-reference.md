@@ -11,6 +11,7 @@ All commands run as `python run.py <command>` or, after `pip install -e .`, as
 | `doctor` | Environment, package, workspace, database, tool, AI and TUI checks. |
 | `demo` | Offline demonstration with fixture tools. `--workspace DIR` keeps the files. |
 | `tui` | Open the terminal interface. |
+| `dashboard` | Local browser dashboard. `--scan ID`, `--port N`, `--no-browser`. |
 
 `python run.py` with no arguments opens the terminal interface when a TTY is attached.
 With no TTY it prints the help. It never starts a scan by itself.
@@ -20,8 +21,9 @@ With no TTY it prints the help. It never starts a scan by itself.
 ```bash
 reconx scan init <target> [--scope RULE]... [--scope-file PATH] [--exclude RULE]...
                           [--note TEXT] [--allow-private] [--no-dns-check] [--yes]
+reconx scan run <target> [--yes] [--no-browser] [--allow-private]
 reconx scan list
-reconx scan start <scan-id>
+reconx scan start <scan-id> [--no-browser]
 reconx scan status <scan-id>
 reconx scan pause <scan-id>
 reconx scan resume <scan-id>
@@ -35,7 +37,9 @@ reconx scan retry <scan-id> <execution-id>
 - `--allow-private` is for labs only. Without it, private and reserved addresses are
   refused.
 - `--no-dns-check` skips the DNS resolution check at creation time.
-- `scan start` is safe to re-run: completed stages are skipped.
+- `scan run` creates the scan and starts it in one step. `--yes` confirms authorization.
+- `scan start` is safe to re-run: completed stages are skipped. It starts the local
+  dashboard unless `--no-browser` is given; the dashboard failure never stops the scan.
 - `scan pause` stops after the current tool finishes. `scan cancel` terminates the
   running process group.
 - `scan retry` needs an approved retry request and always creates a new attempt.

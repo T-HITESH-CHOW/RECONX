@@ -20,6 +20,16 @@ Release-readiness fixes. No feature was removed.
   Python 3.12.
 - Setup refuses to overwrite a corrupted database file and reports the failure instead.
 
+### Added
+
+- Local browser dashboard (`reconx dashboard`): overview, attack-surface graph,
+  execution graph, live events, findings, approvals and reports, all read from
+  the existing database. It binds to 127.0.0.1 and needs a per-process token for
+  every state change. See `docs/dashboard.md`.
+- `reconx scan run <target>` creates and runs a scan in one step, and `scan start`
+  starts the dashboard unless `--no-browser` is passed. The dashboard runs as its
+  own local process, so it stays open after the scan ends.
+
 ### Changed
 
 - CI actions upgraded to `actions/checkout@v6` and `actions/setup-python@v6`, which run on

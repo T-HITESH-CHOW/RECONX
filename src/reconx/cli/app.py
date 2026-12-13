@@ -91,6 +91,21 @@ def _emit(settings: Settings, scan_id: str, event_type: EventType, **payload) ->
     Emitter(settings.database_url, scan_id).emit(event_type, **payload)
 
 
+def _open_dashboard(settings: Settings, scan_id: str, no_browser: bool) -> None:
+    """Start the optional dashboard. A failure never stops the scan."""
+    try:
+        from reconx.dashboard.launch import launch
+
+        port, started = launch(scan_id, open_browser=not no_browser)
+    except Exception as exc:  # noqa: BLE001 - the scan must keep running
+        console.print(f"[yellow]Dashboard unavailable:[/yellow] {exc}")
+        return
+    if started:
+        console.print(f"dashboard: http://127.0.0.1:{port}/")
+    else:
+        console.print("[yellow]Dashboard did not start; the scan continues.[/yellow]")
+
+
 # ------------------------------------------------------------------ root command
 
 
@@ -451,12 +466,53 @@ def scan_list(config: str = typer.Option(None, "--config")) -> None:
     console.print(table)
 
 
+@scan_app.command("run")
+def scan_run(
+    target: str = typer.Argument(..., help="Authorized domain, URL, IP or CIDR."),
+    allow_private: bool = typer.Option(False, "--allow-private", help="Lab addresses only."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Confirm authorization non-interactively."),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the dashboard."),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Create and run a scan in one step, with the live dashboard."""
+    if not yes:
+        if not sys.stdin.isatty():
+            console.print("[red]Authorization confirmation required.[/red] Pass --yes.")
+            raise typer.Exit(2)
+        console.print("RECONX sends traffic to the target. Only continue with written permission.")
+        if typer.prompt("Type 'yes' to confirm you are authorized").strip().lower() != "yes":
+            console.print("Aborted.")
+            raise typer.Exit(2)
+    settings = _settings(config)
+    _ensure_database(settings)
+    try:
+        scope = Scope.from_rules([target], allow_private=allow_private or None)
+        host = scope.check_target(target)
+    except ScopeError as exc:
+        console.print(f"[red]Scope error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+    scan = repo.create_scan(
+        settings.database_url,
+        target=host,
+        target_type=scope.target_type(target),
+        scope=scope.to_dict(),
+        options={"authorization_note": "operator confirmed authorization"},
+        authorization_note="operator confirmed authorization",
+    )
+    Emitter(settings.database_url, scan.id).emit(
+        EventType.SCAN_CREATED, target=scan.target, scope=scope.to_dict()
+    )
+    console.print(f"[green]Scan {scan.id}[/green] · {scan.target}")
+    scan_start(scan.id, no_browser=no_browser, config=config)
+
+
 @scan_app.command("start")
 def scan_start(
     scan_id: str = typer.Argument(...),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the dashboard."),
     config: str = typer.Option(None, "--config"),
 ) -> None:
-    """Run a scan. Safe to re-run: completed stages are skipped."""
+    """Run a scan and show it live in the local dashboard."""
     settings = _settings(config)
     _ensure_database(settings)
     scan = _resolve_scan(settings, scan_id)
@@ -465,6 +521,7 @@ def scan_start(
         raise typer.Exit(2)
     from reconx.core.orchestrator import run_scan
 
+    _open_dashboard(settings, scan.id, no_browser)
     console.print(f"Running scan {scan.id} on {scan.target} ...")
     final = asyncio.run(run_scan(settings, scan.id))
     counts = repo.scan_counts(settings.database_url, scan.id)
@@ -731,6 +788,27 @@ def integrations_export(
     outputs = export_urls(settings, scan.id, target)
     for path in outputs:
         console.print(f"wrote {path}")
+
+
+@app.command("dashboard")
+def dashboard_command(
+    scan_id: str = typer.Option(None, "--scan", help="Scan to show (default: the newest)."),
+    port: int = typer.Option(8765, "--port", help="Local port; a free one is used if busy."),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not open a browser."),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Open the local dashboard at http://127.0.0.1:PORT."""
+    settings = _settings(config)
+    _ensure_database(settings)
+    from reconx.dashboard.server import free_port, scan_of, serve
+
+    resolved = scan_of(settings.database_url, scan_id)
+    if resolved is None:
+        console.print("[yellow]No scans yet.[/yellow] Run: reconx scan init <target>")
+    chosen = free_port(port)
+    if chosen != port:
+        console.print(f"[yellow]Port {port} is busy; using {chosen}.[/yellow]")
+    serve(settings.database_url, resolved, port=chosen, open_browser=not no_browser)
 
 
 @app.command("tui")

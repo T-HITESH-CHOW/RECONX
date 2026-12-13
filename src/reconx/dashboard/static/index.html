@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RECONX · Security Intelligence</title>
+<link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body data-token="__RECONX_TOKEN__">
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-name">RECONX</span>
+    <span class="brand-sub">SECURITY INTELLIGENCE</span>
+  </div>
+  <div class="scan-head">
+    <div class="scan-id" id="scan-id">—</div>
+    <div class="scan-target" id="scan-target">no scan selected</div>
+  </div>
+  <div class="head-state">
+    <span class="chip" id="scan-status">idle</span>
+    <span class="chip muted" id="ai-status">AI · off</span>
+    <span class="chip muted" id="live-status">connecting</span>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="sidebar" aria-label="Sections">
+    <div class="nav-group">Monitor</div>
+    <button class="nav-item active" data-view="overview">Overview</button>
+    <button class="nav-item" data-view="surface">Attack Surface</button>
+    <button class="nav-item" data-view="execution">Execution Graph</button>
+    <button class="nav-item" data-view="activity">Live Activity</button>
+    <div class="nav-group">Evidence</div>
+    <button class="nav-item" data-view="findings">Findings</button>
+    <button class="nav-item" data-view="approvals">Approvals <span class="badge" id="approval-count">0</span></button>
+    <button class="nav-item" data-view="reports">Reports</button>
+    <div class="sidebar-foot">
+      <div class="tool-line" id="tool-summary">0 tools</div>
+      <div class="small muted">127.0.0.1 only</div>
+    </div>
+  </nav>
+
+  <main class="main">
+    <section class="view active" id="view-overview">
+      <div class="metrics" id="metrics"></div>
+      <div class="split">
+        <div class="panel">
+          <div class="panel-head"><h2>Pipeline</h2><span class="small muted" id="pipeline-progress"></span></div>
+          <div id="pipeline" class="pipeline"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Findings by severity</h2></div>
+          <div id="severity" class="severity"></div>
+          <div class="panel-head"><h2>Operator actions</h2></div>
+          <div class="controls">
+            <button class="btn" data-control="pause">Pause</button>
+            <button class="btn" data-control="resume">Resume</button>
+            <button class="btn danger" data-control="cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-surface">
+      <div class="graph-toolbar">
+        <input id="graph-search" class="input" type="search" placeholder="Search nodes" />
+        <label class="toggle"><input type="checkbox" id="filter-findings" checked /> findings</label>
+        <label class="toggle"><input type="checkbox" id="filter-endpoints" checked /> endpoints</label>
+        <button class="btn ghost" id="graph-fit">Fit</button>
+        <button class="btn ghost" id="graph-reset">Reset</button>
+        <button class="btn ghost" id="graph-export">Export JSON</button>
+        <span class="small muted" id="graph-count"></span>
+      </div>
+      <div class="graph-wrap">
+        <svg id="graph" role="img" aria-label="Attack-surface graph"></svg>
+        <aside class="detail" id="detail"><p class="muted small">Select a node to inspect it.</p></aside>
+      </div>
+    </section>
+
+    <section class="view" id="view-execution">
+      <div class="panel">
+        <div class="panel-head"><h2>Workflow</h2><span class="small muted">stages and dependencies from the database</span></div>
+        <div id="execution-list" class="exec-list"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-activity">
+      <div class="panel">
+        <div class="panel-head"><h2>Events</h2><span class="small muted" id="event-count"></span></div>
+        <div id="event-list" class="event-list"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-findings">
+      <div class="panel"><div class="panel-head"><h2>Findings</h2></div><div id="findings-list" class="table"></div></div>
+    </section>
+
+    <section class="view" id="view-approvals">
+      <div class="panel"><div class="panel-head"><h2>Approvals</h2></div><div id="approvals-list" class="table"></div></div>
+    </section>
+
+    <section class="view" id="view-reports">
+      <div class="panel"><div class="panel-head"><h2>Generated reports</h2></div><div id="reports-list" class="table"></div></div>
+    </section>
+  </main>
+</div>
+
+<footer class="statusbar">
+  <div class="live-dot" id="live-dot"></div>
+  <div id="live-text" class="small">connecting to the local server</div>
+  <div class="grow"></div>
+  <div class="small muted" id="clock"></div>
+</footer>
+
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

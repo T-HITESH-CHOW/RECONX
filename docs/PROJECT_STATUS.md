@@ -59,7 +59,8 @@ updated with every meaningful change.
 | Fresh clone install | verified in a new venv: install, doctor, setup, demo | 12 Dec 2026 |
 | Doctor database states (fresh, healthy, corrupted, directory, drift, unreadable) | done | `tests/integration/test_doctor_database.py` |
 | CI repository guard (secrets, tracked `.env`, unsafe shell) | done | `tests/security/test_ci_guard.py`, `tools/ci_security.py` |
-| Test suite | 157 passed, 0 failed | `pytest` |
+| Local dashboard (API, websocket snapshot, token guard, approvals, launcher) | done | `tests/integration/test_dashboard_api.py`, `test_dashboard_launch.py`; checked by hand with a demo scan |
+| Test suite | 173 passed, 0 failed | `pytest` |
 | Lint and format | clean | `ruff check .`, `ruff format --check .` |
 
 ## External tool verification (12 Dec 2026)

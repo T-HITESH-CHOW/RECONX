@@ -26,8 +26,22 @@ from reconx.utils.redact import redact_text
 
 log = get_logger(__name__)
 
-_VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
+# Tool banners contain many numbers (Go compiler ranges, ports, build dates).
+# Read the number next to a version label first, then a v-prefixed token. A
+# bare number is the last resort, because it is the least trustworthy.
+_VERSION_LABEL_RE = re.compile(r"(?i)version[^\n]{0,40}?(\d+)\.(\d+)(?:\.(\d+))?")
+_VERSION_V_RE = re.compile(r"(?i)\bv(\d+)\.(\d+)(?:\.(\d+))?")
+_VERSION_ANY_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _EXTRA_BIN_DIRS = ("~/go/bin", "~/.local/bin", "/usr/local/bin")
+
+
+def parse_version(text: str) -> str | None:
+    """Return the most trustworthy version string in a tool banner."""
+    for pattern in (_VERSION_LABEL_RE, _VERSION_V_RE, _VERSION_ANY_RE):
+        match = pattern.search(text)
+        if match:
+            return match.group(0).split()[-1].lstrip("vV")
+    return None
 
 
 @dataclass(frozen=True)
@@ -40,6 +54,9 @@ class ToolSpec:
     install_url: str = ""
     install_hint: str = ""
     description: str = ""
+    # Some tools (for example the Python waymore package) have no version flag.
+    # Such a tool is still usable when its binary exists.
+    version_optional: bool = False
 
 
 @dataclass
@@ -117,6 +134,11 @@ class Runner:
                 return found
         return None
 
+    def binary_name(self, spec: ToolSpec) -> str:
+        """The argv[0] name to use, so adapters follow the probed binary."""
+        found = self.resolve_binary(spec)
+        return Path(found).name if found else spec.binaries[0]
+
     async def probe(self, spec: ToolSpec, timeout: float = 15.0) -> ToolInfo:
         cached = self._probe_cache.get(spec.name)
         if cached is not None:
@@ -147,19 +169,26 @@ class Runner:
             )
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
             text = stdout.decode("utf-8", errors="replace")
-            match = _VERSION_RE.search(text)
-            if match:
-                info.version = match.group(0)
-                info.major = int(match.group(1))
+            version = parse_version(text)
+            if version:
+                info.version = version
+                info.major = int(version.split(".", 1)[0])
                 if spec.min_major is not None and info.major < spec.min_major:
                     info.error = (
                         f"version {info.version} is older than the supported major "
                         f"version {spec.min_major}"
                     )
+            elif spec.version_optional:
+                info.version = None
+                info.error = None
             else:
                 info.error = "could not read a version string"
         except TimeoutError:
-            info.error = "version probe timed out"
+            if spec.version_optional:
+                info.version = None
+                info.error = None
+            else:
+                info.error = "version probe timed out"
         except OSError as exc:
             info.error = redact_text(str(exc))
         self._probe_cache[spec.name] = info

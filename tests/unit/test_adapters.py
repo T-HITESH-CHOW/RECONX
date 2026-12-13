@@ -80,6 +80,35 @@ def test_subfinder_argv_is_safe(ctx):
     assert not any(ch in part for part in argv for ch in (";", "|", "$("))
 
 
+def test_dnsx_argv_uses_target_list_not_wordlist(ctx):
+    argv = DnsxAdapter(Runner()).build_argv(ctx)
+    assert argv[0] == "dnsx"
+    assert "-l" in argv and "-w" not in argv
+    input_path = Path(argv[argv.index("-l") + 1])
+    assert input_path.is_file()
+    assert "www.example.com" in input_path.read_text(encoding="utf-8")
+
+
+def test_dnsx_argv_falls_back_to_domain(tmp_path: Path, scope):
+    empty = ToolContext("s", "example.com", scope, tmp_path, options={})
+    argv = DnsxAdapter(Runner()).build_argv(empty)
+    assert argv[1:3] == ["-d", "example.com"]
+
+
+def test_gowitness_enables_the_jsonl_writer(ctx):
+    argv = GowitnessAdapter(Runner()).build_argv(ctx)
+    assert "scan" in argv and "file" in argv
+    assert "--write-jsonl" in argv
+    assert "--write-jsonl-file" in argv
+    assert "--no-log-color" in argv
+
+
+def test_httpx_spec_accepts_the_kali_toolkit_name():
+    from reconx.tools.specs import HTTPX
+
+    assert "httpx-toolkit" in HTTPX.binaries
+
+
 def test_dnsx_parse_builds_ip_relations(ctx):
     stdout = json.dumps(
         {"host": "www.example.com", "a": ["93.184.216.34"], "cname": ["edge.example.com"]}

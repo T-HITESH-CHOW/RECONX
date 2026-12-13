@@ -31,7 +31,7 @@ def test_healthy_is_false_when_the_probe_fails(monkeypatch):
 def test_launch_reuses_a_running_server(monkeypatch):
     opened: list[str] = []
     spawned: list[list[str]] = []
-    monkeypatch.setattr(launch, "healthy", lambda port: True)
+    monkeypatch.setattr(launch, "health", lambda port: {"ok": True})
     monkeypatch.setattr(launch.webbrowser, "open", lambda url: opened.append(url))
     monkeypatch.setattr(launch.subprocess, "Popen", lambda command, **kw: spawned.append(command))
 
@@ -42,6 +42,35 @@ def test_launch_reuses_a_running_server(monkeypatch):
     assert spawned == []
 
 
+def test_launch_does_not_reuse_a_server_for_another_database(monkeypatch):
+    spawned: list[list[str]] = []
+    clock = {"t": 0.0}
+
+    def next_time() -> float:
+        clock["t"] += 20.0
+        return clock["t"]
+
+    monkeypatch.setattr(launch, "health", lambda port: {"ok": True, "instance": "other"})
+    monkeypatch.setattr(launch, "free_port", lambda port: 8899)
+    monkeypatch.setattr(launch.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(launch.time, "monotonic", next_time)
+    monkeypatch.setattr(launch, "healthy", lambda port: False)
+    monkeypatch.setattr(launch.webbrowser, "open", lambda url: None)
+    monkeypatch.setattr(
+        launch.subprocess,
+        "Popen",
+        lambda command, **kw: spawned.append(command) or FakeProcess(command),
+    )
+
+    port, started = launch.launch(
+        "scan_x", port=8765, open_browser=False, database_url="sqlite:///one.db"
+    )
+
+    assert port == 8899
+    assert started is False
+    assert spawned and "--no-browser" in spawned[0]
+
+
 def test_launch_starts_a_child_and_skips_the_browser(monkeypatch):
     opened: list[str] = []
     spawned: list[list[str]] = []
@@ -49,9 +78,9 @@ def test_launch_starts_a_child_and_skips_the_browser(monkeypatch):
 
     def health_after_start(port):
         health["calls"] += 1
-        return health["calls"] > 1
+        return {"ok": True} if health["calls"] > 1 else None
 
-    monkeypatch.setattr(launch, "healthy", health_after_start)
+    monkeypatch.setattr(launch, "health", health_after_start)
     monkeypatch.setattr(launch, "free_port", lambda port: 8873)
     monkeypatch.setattr(launch.webbrowser, "open", lambda url: opened.append(url))
     monkeypatch.setattr(

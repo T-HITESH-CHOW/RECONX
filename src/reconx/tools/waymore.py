@@ -21,7 +21,7 @@ class WaymoreAdapter(ToolAdapter):
 
     def build_argv(self, ctx: ToolContext) -> list[str]:
         return [
-            WAYMORE.binaries[0],
+            ctx.binary or WAYMORE.binaries[0],
             "-i",
             ctx.target,
             "-mode",

@@ -7,6 +7,7 @@ endpoint before reporting the URL.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -15,7 +16,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from reconx.dashboard.server import free_port
+from reconx.dashboard.server import free_port, instance_id
 
 HEALTH_TIMEOUT_S = 12.0
 
@@ -24,12 +25,27 @@ def dashboard_url(port: int) -> str:
     return f"http://127.0.0.1:{port}/"
 
 
-def healthy(port: int) -> bool:
+def health(port: int) -> dict | None:
     try:
         with urllib.request.urlopen(f"{dashboard_url(port)}api/health", timeout=1.0) as response:
-            return response.status == 200
-    except (urllib.error.URLError, TimeoutError, OSError):
+            if response.status != 200:
+                return None
+            return json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
+        return None
+
+
+def healthy(port: int) -> bool:
+    return health(port) is not None
+
+
+def _serves_this_database(port: int, database_url: str | None) -> bool:
+    payload = health(port)
+    if payload is None:
         return False
+    if database_url is None:
+        return True
+    return payload.get("instance") == instance_id(database_url)
 
 
 def launch(
@@ -37,14 +53,15 @@ def launch(
     port: int = 8765,
     open_browser: bool = True,
     log_dir: Path | None = None,
+    database_url: str | None = None,
 ) -> tuple[int, bool]:
     """Start the dashboard server in the background.
 
-    Returns ``(port, started)``. When a server already answers on the chosen
-    port, this reuses it instead of starting a second one.
+    Returns ``(port, started)``. A server on the chosen port is reused only
+    when it serves the same database; another workspace gets a free port.
     """
-    chosen = port if healthy(port) else free_port(port)
-    reused = chosen == port and healthy(port)
+    reused = _serves_this_database(port, database_url)
+    chosen = port if reused else free_port(port)
     started = reused
     if not reused:
         command = [

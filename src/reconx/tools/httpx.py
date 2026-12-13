@@ -24,7 +24,7 @@ class HttpxAdapter(ToolAdapter):
     def build_argv(self, ctx: ToolContext) -> list[str]:
         input_path = ctx.write_input("httpx", self._targets(ctx))
         return [
-            HTTPX.binaries[0],
+            ctx.binary or HTTPX.binaries[0],
             "-l",
             str(input_path),
             "-json",

@@ -88,8 +88,10 @@ not verified against a live service.
 - [x] Tool detection and install guidance (D, T)
 - [x] Custom executable paths (D, T)
 - [x] No Docker requirement (D)
-- [x] Local browser dashboard, localhost only (D, T, checked by hand)
-- [x] `scan run` one-step create and run (D, T)
+- [x] Local browser dashboard, localhost only (D, T, checked in a headless browser)
+- [x] `scan <target>` one-step validate, run, report and dashboard (D, T)
+- [x] `history`, `report`, `stop` (D, T)
+- [x] JSON, Markdown and HTML reports written automatically (D, T)
 
 ## Delivery
 

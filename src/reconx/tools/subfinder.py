@@ -15,7 +15,7 @@ class SubfinderAdapter(ToolAdapter):
 
     def build_argv(self, ctx: ToolContext) -> list[str]:
         return [
-            SUBFINDER.binaries[0],
+            ctx.binary or SUBFINDER.binaries[0],
             "-d",
             ctx.target,
             "-json",

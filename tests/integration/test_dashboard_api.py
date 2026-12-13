@@ -59,6 +59,16 @@ def test_index_injects_the_token(client):
     assert "RECONX" in response.text
 
 
+def test_health_reports_a_stable_instance_id(client):
+    test_client, url, _ = client
+    first = test_client.get("/api/health").json()
+    second = test_client.get("/api/health").json()
+    assert first["instance"] == second["instance"]
+    from reconx.dashboard.server import instance_id
+
+    assert first["instance"] == instance_id(url)
+
+
 def test_non_local_host_is_rejected(seeded):
     url, scan = seeded
     app = create_app(url, scan.id, token="t")
@@ -164,3 +174,40 @@ def test_websocket_rejects_unknown_scan(client):
 def test_report_endpoint_stays_inside_workspace(client):
     test_client, _, scan = client
     assert test_client.get(f"/api/reports/{scan.id}/0").status_code == 404
+
+
+def test_snapshot_exposes_artifacts_and_reports_only(seeded, tmp_path):
+    url, scan = seeded
+    workspace = tmp_path / "ws"
+    report = workspace / "reports" / "scan.md"
+    report.parent.mkdir(parents=True)
+    report.write_text("# report\n", encoding="utf-8")
+    repo.add_artifact(
+        url,
+        scan.id,
+        execution_id=None,
+        kind="report",
+        path=str(report),
+        sha256="0" * 64,
+        size=report.stat().st_size,
+        mime="text/markdown",
+    )
+    stdout = workspace / "stdout.out"
+    stdout.write_text("raw tool output\n", encoding="utf-8")
+    repo.add_artifact(
+        url,
+        scan.id,
+        execution_id=None,
+        kind="stdout",
+        path=str(stdout),
+        sha256="1" * 64,
+        size=stdout.stat().st_size,
+        mime="text/plain",
+    )
+    app = create_app(url, scan.id, token="t", workspace=workspace)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as local:
+        snapshot = local.get(f"/api/scans/{scan.id}/snapshot").json()
+        assert len(snapshot["scan"]["artifacts"]) == 2
+        assert len(snapshot["scan"]["reports"]) == 1
+        body = local.get(f"/api/reports/{scan.id}/0").json()
+        assert body["text"] == "# report\n"

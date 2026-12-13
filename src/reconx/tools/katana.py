@@ -24,7 +24,7 @@ class KatanaAdapter(ToolAdapter):
         input_path = ctx.write_input("katana", self._targets(ctx))
         depth = str(ctx.option("depth", 2))
         return [
-            KATANA.binaries[0],
+            ctx.binary or KATANA.binaries[0],
             "-list",
             str(input_path),
             "-jsonl",

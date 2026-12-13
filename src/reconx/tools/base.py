@@ -54,6 +54,9 @@ class ToolContext:
     work_dir: Path
     timeout: int = 600
     options: dict = field(default_factory=dict)
+    # Resolved binary name from the probe. The registry may map a tool to more
+    # than one executable (for example httpx-toolkit on Kali).
+    binary: str | None = None
 
     @property
     def inputs_dir(self) -> Path:

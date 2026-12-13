@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reconx"
-version = "0.1.1"
+version = "0.2.0"
 description = "AI-assisted reconnaissance and web security assessment framework"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -44,6 +44,7 @@ reconx = [
     "config/*.yaml",
     "database/migrations/*.py",
     "database/migrations/versions/*.py",
+    "dashboard/static/*",
 ]
 
 [tool.pytest.ini_options]

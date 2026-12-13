@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 from dataclasses import dataclass, field
@@ -11,6 +12,12 @@ from pathlib import Path
 from reconx.config.settings import Settings
 from reconx.database import repositories as repo
 from reconx.database.models import utcnow
+
+COVERAGE_NOTE = (
+    "Findings are observations from automated tools. They are not confirmed "
+    "vulnerabilities until an operator reviews the evidence. A missing tool, a "
+    "timeout or a failed stage means the related coverage was not achieved."
+)
 
 
 @dataclass
@@ -201,6 +208,21 @@ def render_markdown(data: ReportData) -> str:
             )
     lines.append("")
 
+    lines.append("## Coverage and limitations")
+    lines.append("")
+    lines.append(COVERAGE_NOTE)
+    lines.append("")
+    for execution in data.executions:
+        if execution["status"] != "completed":
+            reason = execution["error"] or execution["status"]
+            lines.append(f"- {execution['adapter']} did not complete: {reason}")
+    pending = [approval for approval in data.approvals if approval["status"] == "pending"]
+    if pending:
+        lines.append(
+            f"- {len(pending)} approval(s) were still pending when this report was written."
+        )
+    lines.append("")
+
     lines.append("## Assets")
     lines.append("")
     if not data.assets:
@@ -311,10 +333,24 @@ def render_html(data: ReportData) -> str:
         for artifact in data.artifacts
     ]
 
+    coverage_note = esc(COVERAGE_NOTE)
+    coverage_items = [
+        f"<li>{esc(execution['adapter'])} did not complete: {esc(execution['error'] or execution['status'])}</li>"
+        for execution in data.executions
+        if execution["status"] != "completed"
+    ]
+    pending = [approval for approval in data.approvals if approval["status"] == "pending"]
+    if pending:
+        coverage_items.append(
+            f"<li>{len(pending)} approval(s) were still pending when this report was written.</li>"
+        )
+    coverage_html = f"<p>{coverage_note}</p><ul>{''.join(coverage_items)}</ul>"
+
     sections = [
         ("Summary", table(["Metric", "Count"], summary_rows)),
         ("Executions", table(["Tool", "Status", "Target", "Attempts", "Error"], execution_rows)),
         ("Findings", table(["Severity", "Title", "Target", "Source", "Status"], finding_rows)),
+        ("Coverage and limitations", coverage_html),
         ("Assets", table(["Kind", "Value", "Source", "First seen"], asset_rows)),
         ("Endpoints", table(["Method", "URL", "Status", "Source"], endpoint_rows)),
         ("Operator decisions", table(["Kind", "Title", "Status", "Decided"], approval_rows)),
@@ -372,7 +408,42 @@ Only rows stored in the RECONX database are reported.</footer>
 """
 
 
-def generate_report(settings: Settings, scan_id: str, fmt: str = "both") -> dict[str, Path]:
+def render_json(data: ReportData) -> str:
+    payload = {
+        "generator": "RECONX",
+        "generated_at": utcnow().isoformat(timespec="seconds") + "Z",
+        "coverage_note": COVERAGE_NOTE,
+        "scan": data.scan,
+        "counts": data.counts,
+        "executions": data.executions,
+        "findings": data.findings,
+        "assets": data.assets,
+        "endpoints": data.endpoints,
+        "approvals": data.approvals,
+        "artifacts": data.artifacts,
+    }
+    return json.dumps(payload, indent=2, ensure_ascii=False, default=str) + "\n"
+
+
+def _register(database_url: str, scan_id: str, kind: str, path: Path, mime: str) -> None:
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        return
+    repo.add_artifact(
+        database_url,
+        scan_id,
+        execution_id=None,
+        kind=kind,
+        path=str(path),
+        sha256=hashlib.sha256(payload).hexdigest(),
+        size=len(payload),
+        mime=mime,
+    )
+
+
+def generate_report(settings: Settings, scan_id: str, fmt: str = "all") -> dict[str, Path]:
+    """Write reports from stored rows and register each one as an artifact."""
     data = collect_report_data(settings.database_url, scan_id)
     reports_dir = settings.workspace.ensure().reports_dir
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
@@ -380,12 +451,23 @@ def generate_report(settings: Settings, scan_id: str, fmt: str = "both") -> dict
         ch if ch.isalnum() or ch in {"-", "_", "."} else "_" for ch in data.scan["target"]
     )[:60]
     outputs: dict[str, Path] = {}
-    if fmt in {"md", "both"}:
+    if fmt in {"md", "html", "json", "both", "all"}:
+        pass
+    else:
+        raise ValueError("fmt must be md, html, json, both or all")
+    if fmt in {"md", "both", "all"}:
         md_path = reports_dir / f"{scan_id}-{safe_target}-{stamp}.md"
         md_path.write_text(render_markdown(data), encoding="utf-8")
         outputs["markdown"] = md_path
-    if fmt in {"html", "both"}:
+        _register(settings.database_url, scan_id, "report", md_path, "text/markdown")
+    if fmt in {"html", "both", "all"}:
         html_path = reports_dir / f"{scan_id}-{safe_target}-{stamp}.html"
         html_path.write_text(render_html(data), encoding="utf-8")
         outputs["html"] = html_path
+        _register(settings.database_url, scan_id, "report", html_path, "text/html")
+    if fmt in {"json", "all"}:
+        json_path = reports_dir / f"{scan_id}-{safe_target}-{stamp}.json"
+        json_path.write_text(render_json(data), encoding="utf-8")
+        outputs["json"] = json_path
+        _register(settings.database_url, scan_id, "report", json_path, "application/json")
     return outputs

@@ -8,6 +8,7 @@ per-process token that is written into the page.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import secrets
 from pathlib import Path
 
@@ -25,6 +26,11 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 POLL_SECONDS = 1.0
 
 
+def instance_id(database_url: str) -> str:
+    """Stable, non-reversible id so a launcher never reuses another workspace."""
+    return hashlib.sha256(database_url.encode("utf-8")).hexdigest()[:16]
+
+
 def create_app(
     database_url: str,
     scan_id: str | None = None,
@@ -38,6 +44,7 @@ def create_app(
     app.state.token = token or secrets.token_urlsafe(24)
     app.state.port = port
     app.state.workspace = workspace.resolve() if workspace else None
+    app.state.instance = instance_id(database_url)
 
     def scan_or_404(scan_id: str):
         scan = repo.get_scan(database_url, scan_id)
@@ -66,7 +73,7 @@ def create_app(
 
     @app.get("/api/health")
     async def health() -> dict:
-        return {"ok": True, "scan": app.state.scan_id}
+        return {"ok": True, "scan": app.state.scan_id, "instance": app.state.instance}
 
     # -------------------------------------------------------------------- scans
     @app.get("/api/scans")

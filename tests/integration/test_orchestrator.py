@@ -19,6 +19,42 @@ from reconx.tools.registry import ToolRegistry, ToolSettings
 from reconx.visualization.render import render_execution_graph
 
 
+def test_operator_url_keeps_its_scheme_and_port(settings):
+    scope = Scope.from_rules(["http://127.0.0.1:9100"], allow_private=True)
+    orchestrator = Orchestrator.__new__(Orchestrator)
+    orchestrator.database_url = settings.database_url
+    orchestrator.scan_id = "scan_test"
+    targets = orchestrator._targets_for(  # noqa: SLF001
+        "httpx", "127.0.0.1", scope, "http://127.0.0.1:9100"
+    )
+    assert targets == ["http://127.0.0.1:9100"]
+    crawl = orchestrator._targets_for(  # noqa: SLF001
+        "katana", "127.0.0.1", scope, "http://127.0.0.1:9100"
+    )
+    assert crawl == ["http://127.0.0.1:9100"]
+
+
+@pytest.mark.usefixtures("fake_bin")
+def test_ip_target_skips_subfinder(settings):
+    scope = Scope.from_rules(["127.0.0.1"], allow_private=True)
+    scan = repo.create_scan(
+        settings.database_url,
+        target="127.0.0.1",
+        target_type="ip",
+        scope=scope.to_dict(),
+        authorization_note="test",
+    )
+    final = asyncio.run(make_orchestrator(settings, scan.id).run())
+    assert final == ScanStatus.COMPLETED
+    adapters = {
+        execution.adapter for execution in repo.list_executions(settings.database_url, scan.id)
+    }
+    assert "subfinder" not in adapters
+    assert "dnsx" in adapters
+    types = {event.type for event in repo.list_events(settings.database_url, scan.id)}
+    assert "TOOL_SKIPPED" in types
+
+
 def new_scan(settings, scope: Scope):
     return repo.create_scan(
         settings.database_url,

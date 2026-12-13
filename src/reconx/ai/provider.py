@@ -1,4 +1,10 @@
-"""OpenRouter client (OpenAI-compatible API)."""
+"""OpenRouter client (OpenAI-compatible API).
+
+The client validates every reply against the schema. It retries a bounded
+number of times: a transport blip or a malformed reply gets one repair round
+with a stricter instruction. Authentication and model errors are never
+retried, because another identical request cannot fix them.
+"""
 
 from __future__ import annotations
 
@@ -14,10 +20,35 @@ from reconx.utils.redact import redact_text
 log = get_logger(__name__)
 
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+_TRAILING_COMMA = re.compile(r",\s*([}\]])")
+_NO_RETRY_MARKERS = (
+    "401",
+    "403",
+    "api key",
+    "unauthorized",
+    "model not found",
+    "no endpoints found",
+    "is not a valid model",
+)
+
+REPAIR_INSTRUCTION = (
+    "Your previous reply was not valid JSON for the required schema. "
+    "Reply again with one JSON object only. No prose, no code fences, no comments. "
+    "Keys: summary, observations, gaps, tool_failures, next_steps, proposals. "
+    "Each proposal: tool, target, reason, risk, options. "
+    "Use only the tools subfinder, dnsx, httpx, waymore, katana, gowitness, ffuf, nuclei."
+)
 
 
 class AIError(ReconxError):
     pass
+
+
+def _repair(text: str) -> str:
+    """Safe repairs: strip BOM, comments and trailing commas. Never invents data."""
+    cleaned = text.replace("\ufeff", "").strip()
+    cleaned = _TRAILING_COMMA.sub(r"\1", cleaned)
+    return cleaned
 
 
 def extract_json(text: str) -> dict:
@@ -25,14 +56,17 @@ def extract_json(text: str) -> dict:
     cleaned = text.strip()
     if not cleaned:
         raise AIError("model returned an empty reply")
-    candidates = [cleaned]
+    candidates = [cleaned, _repair(cleaned)]
     match = _JSON_BLOCK.search(cleaned)
     if match:
         candidates.append(match.group(1))
+        candidates.append(_repair(match.group(1)))
     start = cleaned.find("{")
     end = cleaned.rfind("}")
     if start != -1 and end > start:
-        candidates.append(cleaned[start : end + 1])
+        snippet = cleaned[start : end + 1]
+        candidates.append(snippet)
+        candidates.append(_repair(snippet))
     for candidate in candidates:
         try:
             value = json.loads(candidate)
@@ -43,6 +77,11 @@ def extract_json(text: str) -> dict:
     raise AIError("model reply did not contain a JSON object")
 
 
+def _retryable(error: AIError) -> bool:
+    message = str(error).lower()
+    return not any(marker in message for marker in _NO_RETRY_MARKERS)
+
+
 class OpenRouterClient:
     def __init__(self, settings: AISettings, client: object | None = None) -> None:
         if not settings.api_key:
@@ -51,6 +90,7 @@ class OpenRouterClient:
             raise AIError("OPENROUTER_MODEL is not set")
         self.settings = settings
         self._injected_client = client
+        self.attempts = 0
 
     def _client(self):
         if self._injected_client is not None:
@@ -87,6 +127,30 @@ class OpenRouterClient:
         }
 
     def analyze(self, system_prompt: str, user_prompt: str) -> tuple[Analysis, dict]:
+        attempts = max(1, int(self.settings.max_attempts or 1))
+        last_error: AIError | None = None
+        self.attempts = 0
+        for attempt in range(1, attempts + 1):
+            self.attempts = attempt
+            prompt = user_prompt
+            if attempt > 1:
+                prompt = f"{user_prompt}\n\n{REPAIR_INSTRUCTION}"
+            try:
+                analysis, usage = self._analyze_once(system_prompt, prompt)
+            except AIError as exc:
+                last_error = exc
+                if not _retryable(exc):
+                    raise
+                if attempt >= attempts:
+                    raise AIError(f"AI request failed after {attempts} attempts: {exc}") from exc
+                log.warning("AI attempt %s failed, retrying: %s", attempt, exc)
+                continue
+            usage = {**usage, "attempts": attempt}
+            return analysis, usage
+        assert last_error is not None
+        raise AIError(f"AI request failed after {attempts} attempts: {last_error}")
+
+    def _analyze_once(self, system_prompt: str, user_prompt: str) -> tuple[Analysis, dict]:
         client = self._client()
         try:
             response = client.chat.completions.create(

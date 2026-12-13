@@ -53,7 +53,7 @@ Edges come from `workflow_edges`; the tree is rendered by
 
 Selecting a node in the TUI shows its execution id, attempts, duration, exit code, error,
 metrics, every attempt with exit code and line count, and the artifact paths. The same
-data is available from `reconx scan status <scan-id>`.
+data is available from `reconx scans status <scan-id>`.
 
 ## Resume behaviour
 
@@ -68,7 +68,7 @@ Only the new work runs, and the graph keeps the earlier nodes and their attempts
 
 ## Retry branches
 
-A failed tool creates a retry approval. After approval, `reconx scan retry <scan>
+A failed tool creates a retry approval. After approval, `reconx scans retry <scan>
 <execution>` creates a new attempt on the same execution. The node keeps its place in the
 graph; the attempt history shows the previous failure. Nothing is overwritten.
 

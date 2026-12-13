@@ -40,10 +40,10 @@ config_app = typer.Typer(help="Show or locate configuration.")
 db_app = typer.Typer(help="Database management.")
 tools_app = typer.Typer(help="External tool status.")
 ai_app = typer.Typer(help="AI operator settings.")
-scan_app = typer.Typer(help="Create and control scans.")
+scans_app = typer.Typer(help="Create and control scans (advanced).")
 approvals_app = typer.Typer(help="Review operator approvals.")
 graph_app = typer.Typer(help="Show execution and attack-surface graphs.")
-report_app = typer.Typer(help="Generate reports from stored evidence.")
+reports_app = typer.Typer(help="Generate reports from stored evidence (advanced).")
 integrations_app = typer.Typer(help="Burp Suite and Caido integration.")
 
 for name, sub in (
@@ -51,10 +51,10 @@ for name, sub in (
     ("db", db_app),
     ("tools", tools_app),
     ("ai", ai_app),
-    ("scan", scan_app),
+    ("scans", scans_app),
     ("approvals", approvals_app),
     ("graph", graph_app),
-    ("report", report_app),
+    ("reports", reports_app),
     ("integrations", integrations_app),
 ):
     app.add_typer(sub, name=name)
@@ -96,7 +96,9 @@ def _open_dashboard(settings: Settings, scan_id: str, no_browser: bool) -> None:
     try:
         from reconx.dashboard.launch import launch
 
-        port, started = launch(scan_id, open_browser=not no_browser)
+        port, started = launch(
+            scan_id, open_browser=not no_browser, database_url=settings.database_url
+        )
     except Exception as exc:  # noqa: BLE001 - the scan must keep running
         console.print(f"[yellow]Dashboard unavailable:[/yellow] {exc}")
         return
@@ -200,6 +202,186 @@ def doctor(
     render_checks(checks, console)
     if any(check.failed for check in checks):
         raise typer.Exit(1)
+
+
+# ------------------------------------------------------------- primary workflow
+
+
+def _confirm_authorization(yes: bool) -> None:
+    if yes:
+        return
+    if not sys.stdin.isatty():
+        console.print("[red]Authorization confirmation required.[/red] Pass --yes.")
+        raise typer.Exit(2)
+    console.print("RECONX sends traffic to the target. Only continue with written permission.")
+    if typer.prompt("Type 'yes' to confirm you are authorized").strip().lower() != "yes":
+        console.print("Aborted.")
+        raise typer.Exit(2)
+
+
+def _latest_scan(settings: Settings):
+    scans = repo.list_scans(settings.database_url, limit=1)
+    if not scans:
+        console.print("[yellow]No scans yet.[/yellow] Run: reconx scan <target>")
+        raise typer.Exit(2)
+    return scans[0]
+
+
+@app.command("scan")
+def scan_target(
+    target: str = typer.Argument(..., help="Authorized domain, URL, IP or CIDR."),
+    allow_private: bool = typer.Option(False, "--allow-private", help="Lab addresses only."),
+    exclude: list[str] = typer.Option([], "--exclude", help="Exclude rule (repeatable)."),
+    note: str = typer.Option("", "--note", help="Authorization reference, e.g. ticket id."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Confirm authorization non-interactively."),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the dashboard."),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Validate, run and report a complete assessment in one step."""
+    _confirm_authorization(yes)
+    settings = _settings(config)
+    _ensure_database(settings)
+    try:
+        scope = Scope.from_rules([target], [*exclude], allow_private=allow_private or None)
+        host = scope.check_target(target)
+    except ScopeError as exc:
+        console.print(f"[red]Scope error:[/red] {exc}")
+        raise typer.Exit(2) from exc
+
+    scan = repo.create_scan(
+        settings.database_url,
+        target=host,
+        target_type=scope.target_type(target),
+        scope=scope.to_dict(),
+        options={
+            "authorization_note": note or "operator confirmed authorization",
+            "input_target": target,
+        },
+        authorization_note=note or "operator confirmed authorization",
+    )
+    Emitter(settings.database_url, scan.id).emit(
+        EventType.SCAN_CREATED, target=scan.target, scope=scope.to_dict()
+    )
+    console.print(f"[green]Scan {scan.id}[/green] · {scan.target}")
+
+    from reconx.core.orchestrator import run_scan
+
+    _open_dashboard(settings, scan.id, no_browser)
+    final = asyncio.run(run_scan(settings, scan.id))
+    counts = repo.scan_counts(settings.database_url, scan.id)
+    findings = repo.list_findings(settings.database_url, scan.id)
+    severities: dict[str, int] = {}
+    for finding in findings:
+        severities[finding.severity] = severities.get(finding.severity, 0) + 1
+
+    outputs: dict = {}
+    try:
+        from reconx.reporting.generator import generate_report
+
+        outputs = generate_report(settings, scan.id, "all")
+    except Exception as exc:  # noqa: BLE001 - the scan result is still shown
+        console.print(f"[yellow]Report generation failed:[/yellow] {exc}")
+
+    console.print(f"\n[bold]Assessment {scan.id}[/bold]")
+    console.print(f"status:    {final}")
+    console.print(
+        f"assets:    {counts['assets']}  endpoints: {counts['endpoints']}  "
+        f"executions: {counts['executions']}  events: {counts['events']}"
+    )
+    if severities:
+        summary = "  ".join(f"{key}={severities[key]}" for key in sorted(severities))
+        console.print(f"findings:  {counts['findings']} ({summary})")
+    else:
+        console.print(f"findings:  {counts['findings']}")
+    for kind, path in outputs.items():
+        console.print(f"report:    {kind}: {path}")
+    pending = repo.list_approvals(settings.database_url, scan.id, ApprovalStatus.PENDING)
+    if pending:
+        console.print(f"\n[yellow]{len(pending)} approval(s) waiting:[/yellow]")
+        for approval in pending:
+            console.print(f"  {approval.id}  {approval.kind:<14} {approval.title}")
+        console.print("Review them in the dashboard or with: reconx approvals list " + scan.id)
+    if final in {ScanStatus.FAILED, ScanStatus.CANCELLED}:
+        raise typer.Exit(1)
+
+
+@app.command("history")
+def history(
+    limit: int = typer.Option(20, "--limit", "-n", help="How many scans to list."),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """List recent scans, newest first."""
+    settings = _settings(config)
+    _ensure_database(settings)
+    scans = repo.list_scans(settings.database_url, limit=limit)
+    if not scans:
+        console.print("No scans yet. Run: reconx scan <target>")
+        return
+    table = Table(pad_edge=False)
+    table.add_column("Scan ID", no_wrap=True)
+    table.add_column("Target", no_wrap=True)
+    table.add_column("Status")
+    table.add_column("Created")
+    for scan in scans:
+        table.add_row(
+            scan.id,
+            scan.target,
+            scan.status,
+            scan.created_at.strftime("%Y-%m-%d %H:%M") if scan.created_at else "-",
+        )
+    console.print(table)
+    console.print("\nOpen one in the dashboard: reconx dashboard --scan <id>")
+
+
+@app.command("report")
+def report(
+    scan_id: str = typer.Argument(None, help="Scan ID or prefix (default: the newest scan)."),
+    fmt: str = typer.Option("all", "--format", help="md, html, json, both or all"),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Generate Markdown, HTML and JSON reports from stored evidence."""
+    from reconx.reporting.generator import generate_report
+
+    settings = _settings(config)
+    _ensure_database(settings)
+    if fmt not in {"md", "html", "json", "both", "all"}:
+        console.print("[red]--format must be md, html, json, both or all[/red]")
+        raise typer.Exit(2)
+    scan = _resolve_scan(settings, scan_id) if scan_id else _latest_scan(settings)
+    try:
+        outputs = generate_report(settings, scan.id, fmt)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from exc
+    for kind, path in outputs.items():
+        console.print(f"{kind}: {path}")
+
+
+@app.command("stop")
+def stop(
+    scan_id: str = typer.Argument(None, help="Scan ID or prefix (default: all active scans)."),
+    all_scans: bool = typer.Option(False, "--all", help="Stop every active scan."),
+    config: str = typer.Option(None, "--config"),
+) -> None:
+    """Cancel a running scan and stop its current tool."""
+    settings = _settings(config)
+    _ensure_database(settings)
+    active = {ScanStatus.RUNNING, ScanStatus.PAUSED, ScanStatus.AWAITING_APPROVAL}
+    if scan_id and not all_scans:
+        chosen = [_resolve_scan(settings, scan_id)]
+    else:
+        chosen = [
+            scan
+            for scan in repo.list_scans(settings.database_url, limit=100)
+            if scan.status in active
+        ]
+    if not chosen:
+        console.print("No running scans.")
+        raise typer.Exit(2)
+    for scan in chosen:
+        repo.set_scan_status(settings.database_url, scan.id, ScanStatus.CANCELLED, finished=True)
+        Emitter(settings.database_url, scan.id).emit(EventType.SCAN_CANCELLED, source="cli")
+        console.print(f"{scan.id}: cancelled")
 
 
 # ------------------------------------------------------------------------ config
@@ -364,7 +546,7 @@ def ai_status() -> None:
 # -------------------------------------------------------------------------- scans
 
 
-@scan_app.command("init")
+@scans_app.command("init")
 def scan_init(
     target: str = typer.Argument(..., help="Authorized domain, URL, IP or CIDR."),
     scope_extra: list[str] = typer.Option([], "--scope", help="Extra include rule (repeatable)."),
@@ -428,7 +610,7 @@ def scan_init(
         target=host,
         target_type=scope.target_type(target),
         scope=scope.to_dict(),
-        options={"authorization_note": note},
+        options={"authorization_note": note, "input_target": target},
         authorization_note=note or "operator confirmed authorization",
     )
     Emitter(settings.database_url, scan.id).emit(
@@ -439,17 +621,17 @@ def scan_init(
     console.print(f"scope:  {', '.join(scope.rules.includes)}")
     if scope.rules.excludes:
         console.print(f"exclude: {', '.join(scope.rules.excludes)}")
-    console.print(f"\nNext: reconx scan start {scan.id}")
+    console.print(f"\nNext: reconx scans start {scan.id}")
 
 
-@scan_app.command("list")
+@scans_app.command("list")
 def scan_list(config: str = typer.Option(None, "--config")) -> None:
     """List scans."""
     settings = _settings(config)
     _ensure_database(settings)
     scans = repo.list_scans(settings.database_url)
     if not scans:
-        console.print("No scans yet. Run: reconx scan init <target>")
+        console.print("No scans yet. Run: reconx scan <target>")
         return
     table = Table(pad_edge=False)
     table.add_column("Scan ID", no_wrap=True)
@@ -466,7 +648,7 @@ def scan_list(config: str = typer.Option(None, "--config")) -> None:
     console.print(table)
 
 
-@scan_app.command("run")
+@scans_app.command("run")
 def scan_run(
     target: str = typer.Argument(..., help="Authorized domain, URL, IP or CIDR."),
     allow_private: bool = typer.Option(False, "--allow-private", help="Lab addresses only."),
@@ -496,7 +678,10 @@ def scan_run(
         target=host,
         target_type=scope.target_type(target),
         scope=scope.to_dict(),
-        options={"authorization_note": "operator confirmed authorization"},
+        options={
+            "authorization_note": "operator confirmed authorization",
+            "input_target": target,
+        },
         authorization_note="operator confirmed authorization",
     )
     Emitter(settings.database_url, scan.id).emit(
@@ -506,7 +691,7 @@ def scan_run(
     scan_start(scan.id, no_browser=no_browser, config=config)
 
 
-@scan_app.command("start")
+@scans_app.command("start")
 def scan_start(
     scan_id: str = typer.Argument(...),
     no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the dashboard."),
@@ -537,7 +722,7 @@ def scan_start(
             console.print(f"  {approval.id}  {approval.kind:<14} {approval.title}")
 
 
-@scan_app.command("status")
+@scans_app.command("status")
 def scan_status(
     scan_id: str = typer.Argument(...),
     config: str = typer.Option(None, "--config"),
@@ -592,25 +777,25 @@ def _scan_control(scan_id: str, config: str | None, status: ScanStatus, event: E
     console.print(f"{scan.id}: {status}")
 
 
-@scan_app.command("pause")
+@scans_app.command("pause")
 def scan_pause(scan_id: str, config: str = typer.Option(None, "--config")) -> None:
     """Pause after the current tool finishes."""
     _scan_control(scan_id, config, ScanStatus.PAUSED, EventType.SCAN_PAUSED)
 
 
-@scan_app.command("resume")
+@scans_app.command("resume")
 def scan_resume(scan_id: str, config: str = typer.Option(None, "--config")) -> None:
     """Resume a paused or approval-waiting scan."""
     _scan_control(scan_id, config, ScanStatus.RUNNING, EventType.SCAN_RESUMED)
 
 
-@scan_app.command("cancel")
+@scans_app.command("cancel")
 def scan_cancel(scan_id: str, config: str = typer.Option(None, "--config")) -> None:
     """Cancel a scan and terminate a running tool."""
     _scan_control(scan_id, config, ScanStatus.CANCELLED, EventType.SCAN_CANCELLED)
 
 
-@scan_app.command("retry")
+@scans_app.command("retry")
 def scan_retry(
     scan_id: str = typer.Argument(...),
     execution_id: str = typer.Argument(...),
@@ -685,7 +870,7 @@ def _decide(approval_id: str, status: ApprovalStatus, note: str | None) -> None:
     )
     console.print(f"{approval_id}: {status}")
     if status in {ApprovalStatus.APPROVED, ApprovalStatus.MODIFIED}:
-        console.print(f"Next: reconx scan start {approval.scan_id}")
+        console.print(f"Next: reconx scans start {approval.scan_id}")
 
 
 @approvals_app.command("approve")
@@ -731,20 +916,20 @@ def graph_show(
 # ------------------------------------------------------------------------ reports
 
 
-@report_app.command("generate")
+@reports_app.command("generate")
 def report_generate(
     scan_id: str = typer.Argument(...),
-    fmt: str = typer.Option("both", "--format", help="md, html or both"),
+    fmt: str = typer.Option("all", "--format", help="md, html, json, both or all"),
     config: str = typer.Option(None, "--config"),
 ) -> None:
-    """Generate Markdown and HTML reports from stored evidence."""
+    """Generate Markdown, HTML and JSON reports from stored evidence."""
     from reconx.reporting.generator import generate_report
 
     settings = _settings(config)
     _ensure_database(settings)
     scan = _resolve_scan(settings, scan_id)
-    if fmt not in {"md", "html", "both"}:
-        console.print("[red]--format must be md, html or both[/red]")
+    if fmt not in {"md", "html", "json", "both", "all"}:
+        console.print("[red]--format must be md, html, json, both or all[/red]")
         raise typer.Exit(2)
     outputs = generate_report(settings, scan.id, fmt)
     for kind, path in outputs.items():
@@ -804,7 +989,7 @@ def dashboard_command(
 
     resolved = scan_of(settings.database_url, scan_id)
     if resolved is None:
-        console.print("[yellow]No scans yet.[/yellow] Run: reconx scan init <target>")
+        console.print("[yellow]No scans yet.[/yellow] Run: reconx scan <target>")
     chosen = free_port(port)
     if chosen != port:
         console.print(f"[yellow]Port {port} is busy; using {chosen}.[/yellow]")

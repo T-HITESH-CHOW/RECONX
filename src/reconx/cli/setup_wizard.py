@@ -180,7 +180,7 @@ def run_setup(
         console.print(f"Missing:     {', '.join(missing)}")
     console.print("\nNext steps:")
     console.print("  reconx doctor")
-    console.print("  reconx scan init <authorized-domain>")
+    console.print("  reconx scan <authorized-domain>")
     console.print("  reconx")
     return 0
 

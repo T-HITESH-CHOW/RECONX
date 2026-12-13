@@ -33,7 +33,17 @@ from reconx.visualization.render import render_execution_graph, render_surface_t
 from reconx.visualization.timeline import render_timeline
 
 DEMO_TARGET = "example.com"
-DEMO_TOOLS = ("subfinder", "dnsx", "httpx", "waymore", "katana", "gowitness")
+# google-chrome is a stub so the offline demo can pass gowitness' dependency
+# check on a machine without a browser. It never starts a browser.
+DEMO_TOOLS = (
+    "subfinder",
+    "dnsx",
+    "httpx",
+    "waymore",
+    "katana",
+    "gowitness",
+    "google-chrome",
+)
 
 DEMO_TOOL_SOURCE = '''#!/usr/bin/env python3
 """RECONX demo fixture tool. Makes no network requests. Synthetic output only."""

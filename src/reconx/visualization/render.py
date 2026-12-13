@@ -26,7 +26,7 @@ def _glyph(status: str) -> str:
 def render_execution_graph(graph: nx.DiGraph) -> str:
     """Render a compact tree of workflow nodes."""
     if graph.number_of_nodes() == 0:
-        return "No workflow state yet. Run: reconx scan start <scan-id>"
+        return "No workflow state yet. Run: reconx scan <target>"
 
     lines: list[str] = []
     visited: set[str] = set()

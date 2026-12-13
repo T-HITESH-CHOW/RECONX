@@ -80,7 +80,7 @@ Skip rules keep the graph resumable: a node that is already `completed`, `failed
 
 ## Control by database status
 
-`scan pause`, `scan resume`, `scan cancel` are plain status updates. A running
+`scans pause`, `scans resume`, `scans cancel` are plain status updates. A running
 orchestrator polls the status between stages and during approval waits. Cancel sets an
 `asyncio.Event` that the runner uses to terminate the process group. This is why the TUI
 and a separate CLI process can control the same scan.

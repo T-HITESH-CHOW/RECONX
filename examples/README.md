@@ -2,7 +2,7 @@
 
 | File | Purpose |
 | --- | --- |
-| `scope.txt` | Scope file syntax for `reconx scan init --scope-file`. Edit the domain before use. |
+| `scope.txt` | Scope file syntax for `reconx scans init --scope-file`. Edit the domain before use. |
 | `tools.example.yaml` | Copy of the tool config with comments, for custom binary paths. |
 | `env.example` | The same values as `../.env.example`, for quick reference. |
 
@@ -19,8 +19,8 @@ installation, the graphs and the report output.
 ## First real scan
 
 ```bash
-reconx scan init example.org --scope-file examples/scope.txt --note "PROGRAM-1234"
-reconx scan start <scan-id>
+reconx scans init example.org --scope-file examples/scope.txt --note "PROGRAM-1234"
+reconx scans start <scan-id>
 ```
 
 Replace `example.org` with a target you are authorized to test, and edit the scope file

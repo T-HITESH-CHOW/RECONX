@@ -77,7 +77,7 @@ A reply that fails validation is rejected as a whole and recorded as an AI warni
 ## Human approval
 
 Every proposal becomes an `approvals` row with status `pending`. The scan ends in
-`awaiting_approval`. The operator approves or rejects it, then `reconx scan start`
+`awaiting_approval`. The operator approves or rejects it, then `reconx scans start`
 executes only the approved proposals, once, through the same adapter and runner used by
 the rest of the scan.
 

@@ -52,23 +52,60 @@ def test_doctor_runs(cli_env):
 
 
 def test_scan_init_requires_confirmation(cli_env):
-    result = runner.invoke(app, ["scan", "init", "example.com"])
+    result = runner.invoke(app, ["scans", "init", "example.com"])
+    assert result.exit_code == 2
+    assert "Authorization" in result.stdout
+
+
+def test_scan_command_requires_confirmation(cli_env):
+    result = runner.invoke(app, ["scan", "example.com"])
     assert result.exit_code == 2
     assert "Authorization" in result.stdout
 
 
 def test_scan_init_list_and_graph(cli_env):
     result = runner.invoke(
-        app, ["scan", "init", "example.com", "--yes", "--no-dns-check", "--note", "ticket-9"]
+        app, ["scans", "init", "example.com", "--yes", "--no-dns-check", "--note", "ticket-9"]
     )
     assert result.exit_code == 0, result.stdout
     assert "Scan created" in result.stdout
 
-    listed = runner.invoke(app, ["scan", "list"])
+    listed = runner.invoke(app, ["scans", "list"])
     assert "example.com" in listed.stdout
 
-    scans = runner.invoke(app, ["scan", "list"])
-    assert scans.exit_code == 0
+    history = runner.invoke(app, ["history"])
+    assert history.exit_code == 0
+    assert "example.com" in history.stdout
+
+    reports = runner.invoke(app, ["report"])
+    assert reports.exit_code == 0, reports.stdout
+    assert "markdown:" in reports.stdout
+    assert "html:" in reports.stdout
+    assert "json:" in reports.stdout
+
+
+def test_history_empty(cli_env):
+    result = runner.invoke(app, ["history"])
+    assert result.exit_code == 0
+    assert "No scans yet" in result.stdout
+
+
+def test_report_without_scans_fails(cli_env):
+    result = runner.invoke(app, ["report"])
+    assert result.exit_code == 2
+    assert "No scans" in result.stdout
+
+
+def test_stop_without_running_scan(cli_env):
+    result = runner.invoke(app, ["stop"])
+    assert result.exit_code == 2
+    assert "No running scans" in result.stdout
+
+
+def test_scan_rejects_out_of_scope_target(cli_env, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    result = runner.invoke(app, ["scan", "not a valid target", "--yes"])
+    assert result.exit_code in (1, 2)
 
 
 def test_graph_and_report_for_missing_scan(cli_env):
@@ -97,3 +134,18 @@ def test_db_status(cli_env):
 def test_unknown_command_fails(cli_env):
     result = runner.invoke(app, ["not-a-command"])
     assert result.exit_code != 0
+
+
+def test_stop_cancels_active_scan(cli_env, settings):
+    from reconx.core.enums import ScanStatus
+    from reconx.database import repositories as repo
+    from reconx.scope.models import Scope
+
+    scope = Scope.from_rules(["example.com"], allow_private=True)
+    scan = repo.create_scan(
+        settings.database_url, target="example.com", target_type="domain", scope=scope.to_dict()
+    )
+    repo.set_scan_status(settings.database_url, scan.id, ScanStatus.RUNNING)
+    result = runner.invoke(app, ["stop"])
+    assert result.exit_code == 0, result.stdout
+    assert repo.get_scan(settings.database_url, scan.id).status == ScanStatus.CANCELLED

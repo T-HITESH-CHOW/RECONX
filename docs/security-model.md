@@ -2,7 +2,7 @@
 
 ## Authorization
 
-`reconx scan init` requires an explicit confirmation or `--yes`. The confirmation and an
+`reconx scan` and `reconx scans init` require an explicit confirmation or `--yes`. The confirmation and an
 optional reference (for example a ticket id) are stored on the scan. RECONX does not
 verify that you really have permission; that is your responsibility. The tool refuses to
 pretend otherwise.

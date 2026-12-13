@@ -1,10 +1,9 @@
 # RECONX project status
 
-Last updated: 2026-12-12
-Version: 0.1.1 (alpha)
+Last updated: 2026-12-13
+Version: 0.2.0 (alpha)
 
-This file states exactly what exists, what was tested, and what was not verified. It is
-updated with every meaningful change.
+This file states exactly what exists, what was tested, and what was not verified.
 
 ## Environment used for verification
 
@@ -12,10 +11,10 @@ updated with every meaningful change.
 | --- | --- |
 | OS | Kali GNU/Linux Rolling 2026.4 |
 | Python | 3.14.10 in `.venv` |
-| Installed external tools | subfinder 2.17.0, ffuf 2.3.0 |
-| Missing external tools | dnsx, httpx, waymore, katana, gowitness, nuclei |
-| Go toolchain | not installed |
-| OpenRouter | reachable; no API key was available, so no live completion was made |
+| Installed external tools | subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1 (ProjectDiscovery), katana 1.9.0, gowitness 3.2.2, ffuf 2.3.0, nuclei 3.11.1 |
+| Missing external tools | waymore |
+| Missing dependency | Chrome or Chromium (gowitness needs it) |
+| OpenRouter | no API key was available, so no live completion was made |
 
 ## Implemented and tested
 
@@ -25,98 +24,78 @@ updated with every meaningful change.
 | Workspace paths (Linux/macOS/Windows) | done | `tests/unit/test_config.py` |
 | Secret redaction in logs and messages | done | `tests/unit/test_redact.py` |
 | SQLite + SQLAlchemy models (12 tables) | done | `tests/unit/test_database.py` |
-| Alembic initial migration | done | migration applied in every test run |
+| Alembic initial migration | done | applied in every test run |
 | Event system (persist then publish) | done | `tests/unit/test_events.py` |
 | Scope engine (include/exclude/IP/CIDR/DNS) | done | `tests/unit/test_scope.py`, `tests/security` |
 | Safe runner (timeout, process group, cap) | done | `tests/unit/test_runner.py` |
-| subfinder adapter | done | argv test, parse test, fake-binary end-to-end |
-| dnsx adapter | done | parse test, fake-binary end-to-end |
-| httpx adapter | done | parse test, fake-binary end-to-end |
-| waymore adapter | done | file parsing test, fake-binary end-to-end |
-| katana adapter | done | parse test, fake-binary end-to-end |
-| gowitness adapter | done | JSONL sidecar test, fake-binary end-to-end |
-| ffuf adapter (approval gated) | done | parse test, approval flow test |
-| nuclei adapter (approval gated) | done | parse test, approval flow test |
+| Version detection (labelled version preferred) | done | `tests/unit/test_version_parse.py` |
+| subfinder adapter | done, real run | argv/parse tests, 12 Dec run |
+| dnsx adapter (`-l` input list) | done, real run | 13 Dec run on example.com |
+| httpx adapter (ProjectDiscovery) | done, real run | 13 Dec run against a local lab |
+| waymore adapter | done, fixture only | file parsing test, fake-binary end-to-end |
+| katana adapter | done, real run | 13 Dec run against a local lab |
+| gowitness adapter (JSONL writer, browser check) | done, dependency-gated | JSONL test; skips when Chrome is missing |
+| ffuf adapter (approval gated) | done, real run | 13 Dec run against a local lab |
+| nuclei adapter (approval gated, v3 only) | done, version verified | parse test, approval flow test |
 | Orchestrator (chain, persist, skip, resume) | done | `tests/integration/test_orchestrator.py` |
 | Pause / resume / cancel by database status | done | orchestrator tests |
 | Retry approval + new attempt | done | orchestrator and database tests |
 | Execution graph from database | done | `test_execution_graph_is_rebuilt_from_database` |
-| Attack-surface graph (NetworkX) | done | used by TUI and CLI; rendered in tests |
-| Timeline renderer | done | CLI `graph show --timeline` |
-| CLI (setup, doctor, config, db, tools, ai, scan, approvals, graph, report, integrations, tui) | done | `tests/integration/test_cli.py` |
-| TUI (5 tabs, keyboard control, live refresh) | done | `tests/integration/test_tui.py` |
+| Attack-surface graph (NetworkX) | done | used by TUI, CLI and dashboard |
+| One-command `reconx scan <target>` | done, real run | 13 Dec local-lab run: completed, 3 reports |
+| `history`, `report`, `stop` | done | `tests/integration/test_cli.py` |
+| Automatic Markdown, HTML and JSON reports | done | `tests/unit/test_reporting.py` |
+| CLI (setup, doctor, config, db, tools, ai, scans, approvals, graph, reports, integrations, tui) | done | `tests/integration/test_cli.py` |
+| TUI (7 tabs, keyboard control, live refresh) | done | `tests/integration/test_tui.py` |
 | Setup wizard | done | `tests/integration/test_setup.py` |
 | Doctor | done | `tests/integration/test_doctor.py` |
 | AI schemas and validation | done | `tests/unit/test_ai.py` |
-| OpenRouter client (request shape, errors, usage) | done with a fake client | `tests/unit/test_ai.py` |
+| OpenRouter client (retry, JSON repair, errors, usage) | done with a fake client | `tests/unit/test_ai.py` |
 | LangGraph workflow | constructed and compiled | exercised only with a fake client |
-| Markdown and HTML reports | done | report tests |
-| Burp REST client | request/response only | `tests/integration/test_integrations.py` |
-| Caido GraphQL client | request/response only | `tests/integration/test_integrations.py` |
+| Burp REST and Caido GraphQL clients | request/response only | `tests/integration/test_integrations.py` |
 | URL/scope export for Burp and Caido | done | integration tests |
 | Offline demo (`reconx demo`) | done | `tests/integration/test_demo.py` |
-| Scope file support | done | `tests/unit/test_scope_file.py` |
-| Fresh clone install | verified in a new venv: install, doctor, setup, demo | 12 Dec 2026 |
-| Doctor database states (fresh, healthy, corrupted, directory, drift, unreadable) | done | `tests/integration/test_doctor_database.py` |
-| CI repository guard (secrets, tracked `.env`, unsafe shell) | done | `tests/security/test_ci_guard.py`, `tools/ci_security.py` |
-| Local dashboard (API, websocket snapshot, token guard, approvals, launcher) | done | `tests/integration/test_dashboard_api.py`, `test_dashboard_launch.py`; checked by hand with a demo scan |
-| Test suite | 173 passed, 0 failed | `pytest` |
+| Dashboard API, websocket, token guard, launcher | done | `tests/integration/test_dashboard_api.py`, `test_dashboard_launch.py` |
+| Dashboard UI (10 views, scan selector, graph interactions) | checked in a headless browser | 13 Dec, demo and real-lab scans |
+| Test suite | 198 passed, 0 failed | `pytest` |
 | Lint and format | clean | `ruff check .`, `ruff format --check .` |
+| Repository security guard | clean | `python tools/ci_security.py` on 133 files |
 
-## External tool verification (12 Dec 2026)
+## External tool verification (13 Dec 2026)
 
 Only installed binaries were executed; everything else stays unverified.
 
 | Tool | Version | Command run | Result |
 | --- | --- | --- | --- |
-| subfinder | 2.17.0 | `subfinder -d example.com -json -silent -nc -duc` (reserved domain) | exit 0, 22,671 JSON lines, all parsed, no warnings |
-| ffuf | 2.3.0 | `ffuf -u http://127.0.0.1:8765/FUZZ -w words.txt -mc 200,204,301,302,307,401,403 -of json -o ffuf.json -s` against a local test server | exit 0, 2 matches, URLs and status codes parsed correctly |
-| dnsx, httpx, waymore, katana, gowitness, nuclei | not installed | none | unverified, fixture-tested only |
+| subfinder | 2.17.0 | `subfinder -d example.com -json -silent -nc -duc` (reserved domain, 12 Dec) | exit 0, 22,671 JSON lines, all parsed |
+| dnsx | 1.3.1 | `dnsx -l dnsx.txt -json -a -aaaa -cname -mx -ns -txt -resp` on example.com | exit 0, 2 hosts, 8 addresses, 10 records |
+| httpx | 1.13.1 | `httpx -l targets.txt -json -sc -title -td` against a local lab server | exit 0, 1 live endpoint, status 200, technologies parsed |
+| katana | 1.9.0 | `katana -list targets.txt -jsonl -d 1` against a local lab server | exit 0, 3 endpoints parsed |
+| ffuf | 2.3.0 | `ffuf -u http://127.0.0.1:PORT/FUZZ -w words.txt -of json` against a local lab server | exit 0, 3 matches parsed |
+| gowitness | 3.2.2 | version probe only | needs Chrome/Chromium; the stage now skips with a clear message |
+| nuclei | 3.11.1 | version probe only | v3 detected correctly; not executed (no template run) |
+| waymore | not installed | none | adapter fixture-tested only |
+
+## End-to-end result (13 Dec 2026)
+
+```bash
+RECONX_WORKSPACE=/tmp/reconx-e2e3 reconx scan http://127.0.0.1:9100 --allow-private --yes --no-browser
+```
+
+Result: `completed`, 3 assets, 2 endpoints, 3 executions, 26 events, Markdown, HTML and
+JSON reports written. The dashboard showed the same 3 assets, 2 endpoints and 3 reports
+in a headless browser with no console errors. A second earlier run took 56 s because
+subfinder ran against an IP; that stage is now skipped for IP targets.
 
 ## Not verified (honest list)
 
-1. **No real run of six tools.** dnsx, httpx, waymore, katana, gowitness and nuclei are
-   not installed here. Their adapters were tested with fake binaries that emit the same
-   JSON shapes documented by the vendors, plus saved-output parsers. Real CLI drift
-   (flags, key names) remains a risk and is the first thing to re-test on a machine with
-   the tools installed.
-2. **No live OpenRouter completion.** The client is covered by a fake client and by a
-   real reachability check of `openrouter.ai`. A paid call was not made.
-3. **No live Burp Suite or Caido instance.** Both clients only have mocked HTTP tests.
-   The Burp REST API requires Burp Suite Professional; Caido's GraphQL schema differs
-   between releases.
-4. **No Windows or macOS run.** Paths are implemented and unit tested for those
-   platforms, but the application was not executed there.
-5. **No PostgreSQL run.** The models use portable SQLAlchemy types, but migrations were
-   only executed against SQLite.
-6. **Pause is coarse.** A running tool finishes; pause takes effect at the next stage.
-   Cancel terminates the process group immediately.
-7. **DNS rebinding is mitigated, not eliminated.** Hosts are resolved and checked before
-   a run, but external tools perform their own resolution. Discovered assets are
-   re-checked against scope.
-
-## Known functional limits
-
-- The AI workflow runs one analysis pass per scan and returns proposals. It does not
-  plan multi-step campaigns.
-- Attack-surface rendering is capped (200 nodes in the TUI, 120 in the CLI tree).
-- The TUI refreshes the whole view every two seconds; very large scans will feel slow.
-- `ffuf` needs a wordlist path in `config/tools.yaml`; it is skipped otherwise.
-
-## Publication
-
-| Item | Value |
-| --- | --- |
-| Repository | https://github.com/T-HITESH-CHOW/RECONX (public) |
-| Default branch | `main` |
-| Release | `v0.1.1` |
-| CI | GitHub Actions: tests on Python 3.12, 3.13 and 3.14, a package smoke test, and a security job that runs `tools/ci_security.py` |
-| Documentation | short `README.md`; detail in `docs/` (`command-reference.md`, `troubleshooting.md`, and the rest) |
-
-## Next work
-
-1. Re-test all eight adapters on a machine with the real binaries; add fixture files from
-   real output.
-2. Live-test Burp and Caido with a local instance and document exact versions.
-3. Add PostgreSQL CI job.
-4. Add per-host concurrency to large crawls.
+1. **No live AI completion.** There is no OpenRouter key in this environment. The
+   workflow, retry, JSON repair and schema validation are tested with fake clients.
+2. **No waymore run.** The package is not installed.
+3. **No gowitness screenshot.** Chrome/Chromium is not installed; the dependency check
+   and JSONL parsing are tested instead.
+4. **No nuclei template run.** The binary is detected; template execution and its network
+   traffic were not run here.
+5. **No Burp Suite or Caido instance.** Their clients were tested with mocked responses.
+6. **Windows and macOS are untested.** Only Linux was used.
+7. **No publish-subscribe event bus.** The dashboard polls the database once a second.

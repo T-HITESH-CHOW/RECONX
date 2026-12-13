@@ -19,6 +19,7 @@ class AISettings:
     model: str = ""
     timeout: float = 60.0
     max_tokens: int = 4096
+    max_attempts: int = 2
     base_url: str = "https://openrouter.ai/api/v1"
 
     @property
@@ -38,6 +39,7 @@ class AISettings:
             "base_url": self.base_url,
             "timeout": self.timeout,
             "max_tokens": self.max_tokens,
+            "max_attempts": self.max_attempts,
         }
 
 
@@ -68,6 +70,10 @@ def load_ai_settings(env_path: Path | None = None) -> AISettings:
         max_tokens = int(get("AI_MAX_TOKENS", "4096") or 4096)
     except ValueError:
         max_tokens = 4096
+    try:
+        max_attempts = max(1, min(int(get("AI_MAX_ATTEMPTS", "2") or 2), 4))
+    except ValueError:
+        max_attempts = 2
 
     enabled = get("AI_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
     return AISettings(
@@ -76,6 +82,7 @@ def load_ai_settings(env_path: Path | None = None) -> AISettings:
         model=get("OPENROUTER_MODEL", ""),
         timeout=timeout,
         max_tokens=max_tokens,
+        max_attempts=max_attempts,
         base_url=get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/"),
     )
 

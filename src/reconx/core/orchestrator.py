@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,7 @@ from reconx.core.enums import (
     ExecutionStatus,
     ScanStatus,
 )
+from reconx.core.errors import ConfigError
 from reconx.core.events import Emitter, EventBus
 from reconx.core.runner import Runner
 from reconx.database import repositories as repo
@@ -84,6 +86,7 @@ class Orchestrator:
         self.scan_dir = self.workspace.artifacts_dir / scan_id
         self.scan_dir.mkdir(parents=True, exist_ok=True)
         self._watcher: asyncio.Task | None = None
+        self._binary_names: dict[str, str] = {}
 
     # ------------------------------------------------------------------- public
 
@@ -200,6 +203,14 @@ class Orchestrator:
 
     # --------------------------------------------------------------------- chain
 
+    @staticmethod
+    def _is_ip_target(target: str) -> bool:
+        try:
+            ipaddress.ip_address(target.split("/", 1)[0].strip("[]"))
+        except ValueError:
+            return False
+        return True
+
     async def _run_chain(self, scan, scope: Scope) -> None:
         for name in RECON_CHAIN:
             await self._wait_until_runnable()
@@ -212,6 +223,16 @@ class Orchestrator:
             if not self.registry.is_enabled(name):
                 self._skip_node(node_id, name, "disabled in config/tools.yaml")
                 continue
+            if name == "subfinder" and self._is_ip_target(scan.target):
+                self._skip_node(
+                    node_id, name, "target is an IP address; no subdomains to enumerate"
+                )
+                self.emitter.emit(
+                    EventType.TOOL_SKIPPED,
+                    adapter=name,
+                    reason="target is an IP address; no subdomains to enumerate",
+                )
+                continue
             await self._run_recon_tool(name, scan, scope, node_id)
 
         await self._run_assessment_tools(scan, scope)
@@ -219,6 +240,8 @@ class Orchestrator:
     async def _run_recon_tool(self, name: str, scan, scope: Scope, node_id: str) -> None:
         adapter = self.registry.adapter(name)
         info = await self.registry.probe(name)
+        if info.binary:
+            self._binary_names[name] = Path(info.binary).name
         if not info.available:
             self._skip_node(node_id, name, "tool not installed")
             self.emitter.emit(
@@ -236,6 +259,17 @@ class Orchestrator:
         ctx = self._context(scan, scope, name)
         try:
             adapter.validate(ctx)
+        except ConfigError as exc:
+            # A missing dependency is not a tool failure. Skip the stage and
+            # tell the operator what to install.
+            self._skip_node(node_id, name, redact_text(str(exc)))
+            self.emitter.emit(
+                EventType.TOOL_SKIPPED,
+                adapter=name,
+                reason=redact_text(str(exc)),
+                install_hint=self.registry.spec_for(name).install_hint,
+            )
+            return
         except Exception as exc:  # noqa: BLE001
             self._fail_node(node_id, name, redact_text(str(exc)))
             self.emitter.emit(EventType.TOOL_FAILED, adapter=name, error=redact_text(str(exc)))
@@ -258,6 +292,8 @@ class Orchestrator:
             if self._node_status(node_id) in {"completed", "cancelled"}:
                 continue
             info = await self.registry.probe(name)
+            if info.binary:
+                self._binary_names[name] = Path(info.binary).name
             if not info.available:
                 self._skip_node(node_id, name, "tool not installed")
                 continue
@@ -300,8 +336,17 @@ class Orchestrator:
 
     # ---------------------------------------------------------------- execution
 
+    def _input_target(self, scan) -> str | None:
+        """The URL the operator typed, if it had a scheme. It keeps the port."""
+        try:
+            options = json.loads(scan.options_json or "{}")
+        except json.JSONDecodeError:
+            return None
+        value = options.get("input_target")
+        return str(value) if value else None
+
     def _context(self, scan, scope: Scope, name: str) -> ToolContext:
-        targets = self._targets_for(name, scan.target, scope)
+        targets = self._targets_for(name, scan.target, scope, self._input_target(scan))
         options: dict = {"targets": targets}
         if name == "ffuf":
             options["wordlist"] = self._ffuf_wordlist()
@@ -321,9 +366,12 @@ class Orchestrator:
             work_dir=self.scan_dir / name,
             timeout=timeout,
             options=options,
+            binary=self._binary_names.get(name),
         )
 
-    def _targets_for(self, name: str, target: str, scope: Scope) -> list[str]:
+    def _targets_for(
+        self, name: str, target: str, scope: Scope, input_target: str | None = None
+    ) -> list[str]:
         subdomains = [
             asset.value for asset in repo.list_assets(self.database_url, self.scan_id, "subdomain")
         ]
@@ -336,22 +384,25 @@ class Orchestrator:
             url = data.get("url") or (asset.value if asset.value.startswith("http") else "")
             if url:
                 services.append(str(url))
-        default_url = target if "://" in target else f"https://{target}"
+        # Keep the operator's scheme and port. Without this a URL such as
+        # http://127.0.0.1:9100 becomes https://127.0.0.1 on port 443.
+        default_url = input_target or (target if "://" in target else f"https://{target}")
+        host = target.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
         candidates: list[str]
         if name == "dnsx":
-            candidates = subdomains or [target]
+            candidates = subdomains or [host]
         elif name == "httpx":
-            candidates = subdomains or [target]
+            candidates = subdomains or [input_target or host]
         elif name == "waymore":
-            candidates = [target]
+            candidates = [default_url]
         elif name in {"katana", "gowitness"}:
             candidates = services or [default_url]
         elif name == "ffuf":
             candidates = [services[0] if services else default_url]
         elif name == "nuclei":
-            candidates = (services + subdomains) or [target]
+            candidates = (services + subdomains) or [default_url]
         else:
-            candidates = [target]
+            candidates = [default_url]
         filtered = [value for value in dict.fromkeys(candidates) if scope.allows(value)]
         if name in {"katana", "gowitness", "ffuf"}:
             return filtered[:50]
@@ -635,6 +686,22 @@ class Orchestrator:
 
         if error or analysis is None:
             repo.set_workflow_status(self.database_url, node_id, "failed")
+            error_path = self.scan_dir / "ai-error.json"
+            try:
+                error_path.write_text(
+                    json.dumps(
+                        {
+                            "model": self.ai_settings.model,
+                            "error": error or "no analysis",
+                            "max_attempts": self.ai_settings.max_attempts,
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+                self._register_artifact("ai", "ai_error", error_path)
+            except OSError:
+                log.warning("could not write the AI error artifact")
             self.emitter.emit(
                 EventType.AI_ANALYSIS_COMPLETED, ok=False, error=error or "no analysis"
             )

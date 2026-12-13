@@ -62,6 +62,25 @@ function short(text, limit = 80) {
   return value.length > limit ? value.slice(0, limit - 1) + "…" : value;
 }
 
+function size(bytes) {
+  const value = Number(bytes || 0);
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function baseName(path) {
+  return String(path ?? "").split("/").pop();
+}
+
+function reportFormat(item) {
+  const name = String(item.path || "").toLowerCase();
+  if (name.endsWith(".json")) return "JSON";
+  if (name.endsWith(".html")) return "HTML";
+  if (name.endsWith(".md")) return "Markdown";
+  return item.mime || "report";
+}
+
 // --------------------------------------------------------------------- render
 
 function renderHeader() {
@@ -126,9 +145,11 @@ function renderExecution() {
     return;
   }
   $("execution-list").innerHTML = nodes
-    .map(
-      (node) => `<div class="exec"><span class="tool">${esc(node.label)}</span><span class="lab">${esc(node.kind)}${node.depends_on?.length ? " · depends on " + esc(node.depends_on.join(", ")) : ""}</span><span class="st ${esc(node.status)}">${esc(node.status)}</span><span class="meta small muted">${esc(node.execution_id ? short(node.execution_id, 18) : "—")}</span></div>`,
-    )
+    .map((node) => {
+      const deps = (node.depends_on || []).map((dep) => String(dep).split("@")[0]);
+      const label = deps.length ? `${node.kind} · after ${deps.join(", ")}` : node.kind;
+      return `<div class="exec"><span class="tool">${esc(node.label)}</span><span class="lab" title="${esc(label)}">${esc(short(label, 56))}</span><span class="st ${esc(node.status)}">${esc(node.status)}</span><span class="meta small muted">${esc(node.execution_id ? short(node.execution_id, 14) : "—")}</span></div>`;
+    })
     .join("");
 }
 
@@ -148,6 +169,7 @@ function renderEvents() {
 }
 
 function renderFindings() {
+  // Findings are reported as observations until an operator confirms them.
   const rows = state.surface.nodes.filter((node) => node.kind === "finding");
   $("findings-list").innerHTML = rows.length
     ? rows
@@ -156,6 +178,61 @@ function renderFindings() {
         )
         .join("")
     : '<div class="empty">no findings recorded</div>';
+}
+
+function renderAssets() {
+  const kinds = new Set(["target", "domain", "subdomain", "ip", "service", "technology", "certificate"]);
+  const rows = state.surface.nodes.filter((node) => kinds.has(node.kind));
+  $("asset-count").textContent = `${rows.length} assets`;
+  $("assets-list").innerHTML = rows.length
+    ? rows
+        .map(
+          (node) => `<div class="row"><span class="key">${esc(node.label)}</span><span class="sub">${esc(node.kind)}</span><span class="sub">${esc(node.source || "—")}</span><span class="sub">${esc(node.first_seen || "—")}</span></div>`,
+        )
+        .join("")
+    : '<div class="empty">no assets recorded</div>';
+}
+
+function renderEvidence() {
+  const rows = state.scan?.artifacts || [];
+  $("evidence-list").innerHTML = rows.length
+    ? rows
+        .map(
+          (item) => `<div class="row"><span class="key">${esc(baseName(item.path))}</span><span class="sub">${esc(item.kind)}</span><span class="sub" title="${esc(item.path)}">${esc(size(item.bytes))} · sha256 ${esc(short(item.sha256 || "—", 12))}</span><span class="sub mono">${esc(short(item.path, 30))}</span></div>`,
+        )
+        .join("")
+    : '<div class="empty">no evidence written</div>';
+}
+
+function renderSettings() {
+  const scan = state.scan;
+  if (!scan) return;
+  const ai = state.ai || {};
+  const tools = scan.tools || [];
+  const rows = [
+    ["dashboard", `${location.host} (local only)`],
+    ["scan id", scan.id],
+    ["target", scan.target],
+    ["authorization", scan.authorization || "—"],
+    ["AI operator", ai.enabled ? (ai.configured ? `enabled · ${ai.model || "ready"}` : "enabled · key missing") : "disabled"],
+    ["tools recorded", String(tools.length)],
+    ["tools complete", `${scan.progress.tools_done}/${scan.progress.tools_total}`],
+    ["pending approvals", String((scan.approvals || []).filter((row) => row.status === "pending").length)],
+  ];
+  $("settings-list").innerHTML = rows
+    .map(([key, value]) => `<div class="row"><span class="key">${esc(key)}</span><span class="sub">${esc(value)}</span></div>`)
+    .join("");
+}
+
+function describeProposal(proposal) {
+  if (!proposal || !Object.keys(proposal).length) return "no details";
+  const parts = [];
+  if (proposal.tool) parts.push(`tool ${proposal.tool}`);
+  if (proposal.target) parts.push(`target ${proposal.target}`);
+  if (proposal.risk) parts.push(`risk ${proposal.risk}`);
+  if (proposal.reason) parts.push(proposal.reason);
+  if (proposal.error) parts.push(`error: ${proposal.error}`);
+  return parts.length ? parts.join(" · ") : JSON.stringify(proposal);
 }
 
 function renderApprovals() {
@@ -170,8 +247,7 @@ function renderApprovals() {
       const buttons = pending
         ? `<span><button class="btn" data-approve="${esc(approval.id)}">Approve</button> <button class="btn danger" data-reject="${esc(approval.id)}">Reject</button></span>`
         : `<span class="chip ${approval.status === "approved" ? "ok" : "muted"}">${esc(approval.status)}</span>`;
-      const proposal = approval.proposal && Object.keys(approval.proposal).length ? short(JSON.stringify(approval.proposal), 90) : approval.kind;
-      return `<div class="row"><span class="key">${esc(approval.title)}</span><span class="sub">${esc(proposal)}</span><span class="sub">${esc(approval.requested_at || "")}</span>${buttons}</div>`;
+      return `<div class="row"><span class="key">${esc(approval.title)}</span><span class="sub" title="${esc(describeProposal(approval.proposal))}">${esc(short(describeProposal(approval.proposal), 70))}</span><span class="sub">${esc(approval.requested_at || "")}</span>${buttons}</div>`;
     })
     .join("");
 }
@@ -184,7 +260,7 @@ function renderReports() {
   }
   $("reports-list").innerHTML = rows
     .map(
-      (report, index) => `<div class="row"><span class="key">${esc(report.kind)}</span><span class="sub">${esc(short(report.path, 70))}</span><span class="sub">${esc(Math.round((report.bytes || 0) / 1024))} KB</span><span><a class="btn ghost" href="#" data-report="${index}">View</a></span></div>`,
+      (report, index) => `<div class="row"><span class="key">${esc(reportFormat(report))}</span><span class="sub" title="${esc(report.path)}">${esc(baseName(report.path))}</span><span class="sub">${esc(size(report.bytes))}</span><span><a class="btn ghost" href="#" data-report="${index}">View</a></span></div>`,
     )
     .join("");
 }
@@ -195,8 +271,11 @@ function renderAll() {
   renderExecution();
   renderEvents();
   renderFindings();
+  renderAssets();
+  renderEvidence();
   renderApprovals();
   renderReports();
+  renderSettings();
   drawGraph();
 }
 
@@ -287,13 +366,16 @@ function drawGraph() {
     if (!a || !b) continue;
     parts.push(`<line class="edge" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"></line>`);
   }
+  const showLabels = nodes.length <= 60 || k > 0.35;
   for (const node of nodes) {
     const point = positions.get(node.id);
     if (!point) continue;
     const radius = node.kind === "target" ? 12 : node.kind === "subdomain" ? 7 : 5;
     const selected = state.selected === node.id ? " selected" : "";
-    const label = k > 0.5 || node.kind === "target" || selected
-      ? `<text x="${point.x + radius + 4}" y="${point.y + 3}">${esc(short(node.label, 26))}</text>`
+    // The group is already translated to the node position, so the label uses
+    // local coordinates. Adding point.x/y here would place it off-canvas.
+    const label = showLabels || node.kind === "target" || selected
+      ? `<text x="${radius + 4}" y="3">${esc(short(node.label, 32))}</text>`
       : "";
     parts.push(
       `<g class="node${selected}" data-id="${esc(node.id)}" transform="translate(${point.x},${point.y})"><circle r="${radius}" fill="${color(node)}" stroke="#0b0f14"></circle>${label}</g>`,
@@ -303,6 +385,8 @@ function drawGraph() {
   svg.setAttribute("viewBox", "0 0 1600 900");
   svg.innerHTML = parts.join("");
   $("graph-count").textContent = `${nodes.length} nodes · ${edges.length} edges`;
+
+  drawMinimap(nodes, positions);
 
   if (state.pendingFit && nodes.length) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -329,6 +413,57 @@ function drawGraph() {
       selectNode(element.dataset.id);
     });
   });
+}
+
+function drawMinimap(nodes, positions) {
+  const mini = $("minimap");
+  if (!mini) return;
+  const W = 180;
+  const H = 110;
+  const pad = 10;
+  if (!nodes.length) {
+    mini.innerHTML = "";
+    return;
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  positions.forEach((point) => {
+    minX = Math.min(minX, point.x); minY = Math.min(minY, point.y);
+    maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y);
+  });
+  const spanX = Math.max(maxX - minX, 1);
+  const spanY = Math.max(maxY - minY, 1);
+  const scale = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanY);
+  const ox = (W - spanX * scale) / 2;
+  const oy = (H - spanY * scale) / 2;
+  const parts = nodes
+    .map((node) => {
+      const point = positions.get(node.id);
+      if (!point) return "";
+      const x = ox + (point.x - minX) * scale;
+      const y = oy + (point.y - minY) * scale;
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${node.kind === "target" ? 2.6 : 1.6}" fill="${color(node)}"></circle>`;
+    })
+    .join("");
+  mini.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  mini.innerHTML = parts;
+}
+
+function renderLegend() {
+  const legend = $("graph-legend");
+  if (!legend || legend.dataset.ready) return;
+  const items = [
+    ["target", "target"],
+    ["subdomain", "subdomain"],
+    ["ip", "ip"],
+    ["service", "service"],
+    ["technology", "tech"],
+    ["endpoint", "endpoint"],
+    ["finding", "finding"],
+  ];
+  legend.innerHTML = items
+    .map(([kind, label]) => `<span class="legend-item"><i style="background:${KIND_COLOR[kind]}"></i>${esc(label)}</span>`)
+    .join("");
+  legend.dataset.ready = "1";
 }
 
 function selectNode(id) {
@@ -420,16 +555,26 @@ function connect() {
 
 // ---------------------------------------------------------------------- wiring
 
+function activateView(view) {
+  const item = document.querySelector(`.nav-item[data-view="${view}"]`);
+  if (!item) return;
+  document.querySelectorAll(".nav-item").forEach((other) => other.classList.remove("active"));
+  item.classList.add("active");
+  document.querySelectorAll(".view").forEach((element) => element.classList.remove("active"));
+  $(`view-${view}`).classList.add("active");
+  state.view = view;
+  if (view === "surface") drawGraph();
+}
+
 document.querySelectorAll(".nav-item").forEach((item) => {
   item.addEventListener("click", () => {
-    document.querySelectorAll(".nav-item").forEach((other) => other.classList.remove("active"));
-    item.classList.add("active");
-    document.querySelectorAll(".view").forEach((view) => view.classList.remove("active"));
-    $(`view-${item.dataset.view}`).classList.add("active");
-    state.view = item.dataset.view;
-    if (state.view === "surface") drawGraph();
+    activateView(item.dataset.view);
+    if (location.hash !== `#${item.dataset.view}`) {
+      history.replaceState(null, "", `#${item.dataset.view}`);
+    }
   });
 });
+window.addEventListener("hashchange", () => activateView(location.hash.slice(1) || "overview"));
 
 $("graph-search").addEventListener("input", (event) => {
   state.search = event.target.value.trim();
@@ -547,11 +692,25 @@ setInterval(() => {
   const params = new URLSearchParams(location.search);
   const scans = await (await fetch("/api/scans")).json();
   state.scanId = params.get("scan") || scans.active || scans.scans[0]?.id || null;
+  const select = $("scan-select");
+  if (select) {
+    select.innerHTML = scans.scans
+      .map((item) => `<option value="${esc(item.id)}">${esc(item.target)} · ${esc(item.status)}</option>`)
+      .join("");
+    if (state.scanId) select.value = state.scanId;
+    select.addEventListener("change", () => {
+      const url = new URL(location.href);
+      url.searchParams.set("scan", select.value);
+      location.href = url.toString();
+    });
+  }
   if (!scans.scans.length) {
-    $("scan-target").textContent = "no scans yet — run reconx scan init <target>";
+    $("scan-target").textContent = "no scans yet — run reconx scan <target>";
     $("live-text").textContent = "waiting for the first scan";
     $("scan-status").textContent = "empty";
     return;
   }
+  activateView(location.hash.slice(1) || "overview");
+  renderLegend();
   connect();
 })();

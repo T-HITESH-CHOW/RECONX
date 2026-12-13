@@ -81,9 +81,24 @@ def scan_summary(database_url: str, scan: Any) -> dict:
             for approval in repo.list_approvals(database_url, scan.id)
         ],
         "reports": [
-            {"kind": artifact.kind, "path": artifact.path, "bytes": artifact.bytes}
+            {
+                "kind": artifact.kind,
+                "path": artifact.path,
+                "bytes": artifact.bytes,
+                "mime": artifact.mime,
+            }
             for artifact in repo.list_artifacts(database_url, scan.id)
-            if artifact.mime.startswith("text/") or artifact.kind in {"report", "export"}
+            if artifact.kind == "report"
+        ],
+        "artifacts": [
+            {
+                "kind": artifact.kind,
+                "path": artifact.path,
+                "bytes": artifact.bytes,
+                "sha256": artifact.sha256,
+                "mime": artifact.mime,
+            }
+            for artifact in repo.list_artifacts(database_url, scan.id)
         ],
     }
 

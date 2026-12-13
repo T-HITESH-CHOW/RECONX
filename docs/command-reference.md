@@ -7,6 +7,10 @@ All commands run as `python run.py <command>` or, after `pip install -e .`, as
 
 | Command | Action |
 | --- | --- |
+| `scan <target>` | Validate, create, run and report one assessment. Opens the dashboard. `--yes`, `--no-browser`, `--allow-private`, `--exclude`, `--note`. |
+| `history` | Recent scans, newest first. `--limit N`. |
+| `report [scan-id]` | Write reports for a scan, default the newest. `--format md\|html\|json\|both\|all`. |
+| `stop [scan-id]` | Cancel a running scan. With no id, cancel every active scan. `--all`. |
 | `setup` | First-run wizard: optional AI setup, tool detection, binary paths, workspace, migrations. `--non-interactive` uses current settings. |
 | `doctor` | Environment, package, workspace, database, tool, AI and TUI checks. |
 | `demo` | Offline demonstration with fixture tools. `--workspace DIR` keeps the files. |
@@ -16,33 +20,55 @@ All commands run as `python run.py <command>` or, after `pip install -e .`, as
 `python run.py` with no arguments opens the terminal interface when a TTY is attached.
 With no TTY it prints the help. It never starts a scan by itself.
 
-## Scans
+## The primary workflow
 
 ```bash
-reconx scan init <target> [--scope RULE]... [--scope-file PATH] [--exclude RULE]...
-                          [--note TEXT] [--allow-private] [--no-dns-check] [--yes]
-reconx scan run <target> [--yes] [--no-browser] [--allow-private]
-reconx scan list
-reconx scan start <scan-id> [--no-browser]
-reconx scan status <scan-id>
-reconx scan pause <scan-id>
-reconx scan resume <scan-id>
-reconx scan cancel <scan-id>
-reconx scan retry <scan-id> <execution-id>
+reconx scan <target> [--yes] [--no-browser] [--allow-private] [--exclude RULE]... [--note TEXT]
+reconx history [--limit N]
+reconx report [scan-id] [--format md|html|json|both|all]
+reconx stop [scan-id] [--all]
+reconx
+```
+
+`reconx scan` does all of this in one command:
+
+1. Checks the target and the scope, and asks for authorization unless `--yes` is given.
+2. Creates the scan and starts the orchestration engine.
+3. Starts the local dashboard (or reuses one that serves the same database) and opens
+   the browser.
+4. Runs every enabled recon stage and streams real events into the dashboard.
+5. Runs the AI operator when it is enabled and configured.
+6. Writes Markdown, HTML and JSON reports and prints the final assessment summary.
+
+A missing tool, a timeout or a failed stage is reported and does not stop the other
+stages. Active tools still wait for approval and the scan ends as
+`awaiting_approval` until you decide.
+
+## Scan management (advanced)
+
+```bash
+reconx scans init <target> [--scope RULE]... [--scope-file PATH] [--exclude RULE]...
+                         [--note TEXT] [--allow-private] [--no-dns-check] [--yes]
+reconx scans list
+reconx scans start <scan-id> [--no-browser]
+reconx scans status <scan-id>
+reconx scans pause <scan-id>
+reconx scans resume <scan-id>
+reconx scans cancel <scan-id>
+reconx scans retry <scan-id> <execution-id>
 ```
 
 - `target` is a domain, URL, IP address or CIDR range.
-- `scan init` asks you to type `yes` to confirm authorization unless `--yes` is given.
+- `scans init` asks you to type `yes` to confirm authorization unless `--yes` is given.
   The confirmation and the `--note` reference are stored with the scan.
 - `--allow-private` is for labs only. Without it, private and reserved addresses are
   refused.
 - `--no-dns-check` skips the DNS resolution check at creation time.
-- `scan run` creates the scan and starts it in one step. `--yes` confirms authorization.
-- `scan start` is safe to re-run: completed stages are skipped. It starts the local
-  dashboard unless `--no-browser` is given; the dashboard failure never stops the scan.
-- `scan pause` stops after the current tool finishes. `scan cancel` terminates the
+- `scans start` is safe to re-run: completed stages are skipped. It starts the local
+  dashboard unless `--no-browser` is given; a dashboard failure never stops the scan.
+- `scans pause` stops after the current tool finishes. `scans cancel` terminates the
   running process group.
-- `scan retry` needs an approved retry request and always creates a new attempt.
+- `scans retry` needs an approved retry request and always creates a new attempt.
 
 Scope file syntax: one rule per line, `#` starts a comment, a leading `!` marks an
 exclusion. See `examples/scope.txt`.
@@ -73,11 +99,14 @@ All three are built from database rows. There is no simulated progress.
 ## Reports
 
 ```bash
-reconx report generate <scan-id> [--format md|html|both]
+reconx report [scan-id] [--format md|html|json|both|all]
+reconx reports generate <scan-id> [--format md|html|json|both|all]
 ```
 
-Files are written to `<workspace>/reports/<scan-id>-<target>-<timestamp>.md` and `.html`.
-The command prints the exact paths. Reports use stored evidence only.
+Files are written to `<workspace>/reports/<scan-id>-<target>-<timestamp>.md`, `.html` and
+`.json`, and registered as evidence. `all` (the default) writes every format. The command
+prints the exact paths. Reports use stored rows only and include a coverage section that
+names every stage that did not complete.
 
 ## Tools and AI
 

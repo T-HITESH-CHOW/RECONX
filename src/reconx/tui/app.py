@@ -87,10 +87,14 @@ class ReconxApp(App):
             with TabPane("Surface", id="tab-surface"):
                 yield Static("", id="summary")
                 yield Tree("attack surface", id="surface-tree")
+            with TabPane("Findings", id="tab-findings"):
+                yield DataTable(id="findings-table")
             with TabPane("Timeline", id="tab-timeline"):
                 yield DataTable(id="timeline-table")
             with TabPane("Approvals", id="tab-approvals"):
                 yield DataTable(id="approvals-table")
+            with TabPane("Reports", id="tab-reports"):
+                yield DataTable(id="reports-table")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -106,6 +110,10 @@ class ReconxApp(App):
         approvals = self.query_one("#approvals-table", DataTable)
         approvals.add_columns("Approval", "Kind", "Title", "Status")
         approvals.cursor_type = "row"
+        findings = self.query_one("#findings-table", DataTable)
+        findings.add_columns("Severity", "Title", "Target", "Source", "Status")
+        reports = self.query_one("#reports-table", DataTable)
+        reports.add_columns("Kind", "Path", "Bytes")
         self.refresh_view()
         self.set_interval(2.0, self.refresh_view)
 
@@ -118,7 +126,9 @@ class ReconxApp(App):
                 self._refresh_execution()
                 self._refresh_surface()
                 self._refresh_timeline()
+                self._refresh_findings()
                 self._refresh_approvals()
+                self._refresh_reports()
         except Exception as exc:  # noqa: BLE001 - a UI refresh must not kill the app
             self.query_one("#status-line", Static).update(f"refresh error: {redact_text(str(exc))}")
 
@@ -141,7 +151,7 @@ class ReconxApp(App):
             table.move_cursor(row=cursor)
         status = self.query_one("#status-line", Static)
         if not scans:
-            status.update("No scans. Use: reconx scan init <target>")
+            status.update("No scans. Use: reconx scan <target>")
         else:
             counts = (
                 repo.scan_counts(self.settings.database_url, self.current_scan_id)
@@ -207,6 +217,37 @@ class ReconxApp(App):
                 event.type,
                 detail,
                 key=str(event.id),
+            )
+
+    def _refresh_findings(self) -> None:
+        assert self.current_scan_id is not None
+        table = self.query_one("#findings-table", DataTable)
+        table.clear()
+        for finding in repo.list_findings(self.settings.database_url, self.current_scan_id):
+            table.add_row(
+                finding.severity,
+                finding.title[:60],
+                finding.target[:60],
+                finding.source,
+                finding.status,
+                key=str(finding.id),
+            )
+
+    def _refresh_reports(self) -> None:
+        assert self.current_scan_id is not None
+        table = self.query_one("#reports-table", DataTable)
+        table.clear()
+        artifacts = [
+            artifact
+            for artifact in repo.list_artifacts(self.settings.database_url, self.current_scan_id)
+            if artifact.kind == "report"
+        ]
+        for artifact in artifacts:
+            table.add_row(
+                artifact.kind,
+                artifact.path,
+                str(artifact.bytes),
+                key=str(artifact.id),
             )
 
     def _refresh_approvals(self) -> None:

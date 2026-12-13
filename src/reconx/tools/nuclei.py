@@ -30,7 +30,7 @@ class NucleiAdapter(ToolAdapter):
         input_path = ctx.write_input("nuclei", self._targets(ctx))
         severity = str(ctx.option("severity", "low,medium,high,critical"))
         return [
-            NUCLEI.binaries[0],
+            ctx.binary or NUCLEI.binaries[0],
             "-l",
             str(input_path),
             "-jsonl",

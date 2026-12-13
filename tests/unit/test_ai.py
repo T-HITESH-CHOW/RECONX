@@ -21,13 +21,22 @@ class FakeModels:
 
 
 class FakeChat:
-    def __init__(self, payload=None, error: Exception | None = None):
+    def __init__(self, payload=None, error: Exception | None = None, sequence=None):
         self.payload = payload
         self.error = error
+        self.sequence = list(sequence or [])
         self.calls: list[dict] = []
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
+        if self.sequence:
+            item = self.sequence.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=item))],
+                usage=SimpleNamespace(prompt_tokens=10, completion_tokens=20, total_tokens=30),
+            )
         if self.error:
             raise self.error
         return SimpleNamespace(
@@ -76,6 +85,10 @@ def test_extract_json_variants():
     assert extract_json('text before {"a": 3} text after') == {"a": 3}
     with pytest.raises(AIError):
         extract_json("no json here")
+
+
+def test_extract_json_repairs_trailing_commas():
+    assert extract_json('{"a": 1, "b": [2, 3,],}') == {"a": 1, "b": [2, 3]}
 
 
 def test_env_file_roundtrip(tmp_path):
@@ -161,6 +174,48 @@ def test_analyze_rejects_invalid_tool():
 def test_analyze_wraps_transport_error():
     with pytest.raises(AIError, match="OpenRouter request failed"):
         client_with(error=RuntimeError("connection refused")).analyze(SYSTEM_PROMPT, "evidence")
+
+
+def test_analyze_retries_a_malformed_reply_once():
+    payload = {"summary": "ok", "proposals": []}
+    settings = AISettings(
+        enabled=True, api_key="test-key-not-a-secret", model="vendor/model", max_attempts=2
+    )
+    chat = FakeChat(sequence=["not json", json.dumps(payload)])
+    client = OpenRouterClient(
+        settings, client=SimpleNamespace(chat=SimpleNamespace(completions=chat))
+    )
+    analysis, usage = client.analyze(SYSTEM_PROMPT, "evidence")
+    assert analysis.summary == "ok"
+    assert usage["attempts"] == 2
+    assert len(chat.calls) == 2
+    assert "Reply again" in chat.calls[1]["messages"][1]["content"]
+
+
+def test_analyze_stops_after_the_attempt_limit():
+    settings = AISettings(
+        enabled=True, api_key="test-key-not-a-secret", model="vendor/model", max_attempts=2
+    )
+    chat = FakeChat(sequence=["no json", "still no json"])
+    client = OpenRouterClient(
+        settings, client=SimpleNamespace(chat=SimpleNamespace(completions=chat))
+    )
+    with pytest.raises(AIError, match="after 2 attempts"):
+        client.analyze(SYSTEM_PROMPT, "evidence")
+    assert len(chat.calls) == 2
+
+
+def test_analyze_does_not_retry_an_authentication_error():
+    settings = AISettings(
+        enabled=True, api_key="test-key-not-a-secret", model="vendor/model", max_attempts=3
+    )
+    chat = FakeChat(sequence=[RuntimeError("401 unauthorized")])
+    client = OpenRouterClient(
+        settings, client=SimpleNamespace(chat=SimpleNamespace(completions=chat))
+    )
+    with pytest.raises(AIError, match="401"):
+        client.analyze(SYSTEM_PROMPT, "evidence")
+    assert len(chat.calls) == 1
 
 
 def test_evidence_is_fenced_and_capped():

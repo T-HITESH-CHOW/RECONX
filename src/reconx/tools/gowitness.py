@@ -7,10 +7,15 @@ it as an external program and does not link or vendor its code.
 
 from __future__ import annotations
 
+import shutil
+
 from reconx.core.enums import AssetKind
+from reconx.core.errors import ConfigError
 from reconx.core.runner import RunOutcome
 from reconx.tools.base import AssetRecord, ParseResult, ToolAdapter, ToolContext
 from reconx.tools.specs import GOWITNESS
+
+CHROME_NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
 
 
 class GowitnessAdapter(ToolAdapter):
@@ -29,23 +34,50 @@ class GowitnessAdapter(ToolAdapter):
     def jsonl_path(self, ctx: ToolContext):
         return ctx.inputs_dir / "gowitness.jsonl"
 
+    def chrome_path(self, ctx: ToolContext) -> str | None:
+        configured = ctx.option("chrome_path")
+        if configured:
+            return str(configured)
+        for name in CHROME_NAMES:
+            found = shutil.which(name)
+            if found:
+                return found
+        return None
+
+    def validate(self, ctx: ToolContext) -> None:
+        super().validate(ctx)
+        # gowitness needs a Chrome/Chromium binary. Fail with a clear message
+        # before the run instead of a confusing exit code and empty results.
+        if self.chrome_path(ctx) is None:
+            raise ConfigError(
+                "gowitness needs Chrome or Chromium. Install one, or set the "
+                "chrome_path option in config/tools.yaml"
+            )
+
     def build_argv(self, ctx: ToolContext) -> list[str]:
         input_path = ctx.write_input("gowitness", self._targets(ctx))
         screenshots = ctx.option("screenshot_dir") or (ctx.work_dir / "screenshots")
         screenshots = str(screenshots)
-        return [
-            GOWITNESS.binaries[0],
+        argv = [
+            ctx.binary or GOWITNESS.binaries[0],
             "scan",
             "file",
             "-f",
             str(input_path),
             "-s",
             screenshots,
+            # The writer is off by default. Enable it and set its file, or the
+            # JSONL sidecar is never written and no screenshot can be linked.
             "--write-jsonl",
             "--write-jsonl-file",
             str(self.jsonl_path(ctx)),
             "-q",
+            "--no-log-color",
         ]
+        chrome = self.chrome_path(ctx)
+        if chrome:
+            argv.extend(["--chrome-path", chrome])
+        return argv
 
     def parse(self, ctx: ToolContext, outcome: RunOutcome) -> ParseResult:
         result = ParseResult()

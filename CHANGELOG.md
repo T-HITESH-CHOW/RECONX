@@ -3,6 +3,55 @@
 All notable changes are recorded here. Format follows Keep a Changelog. The project is
 pre-1.0, so minor versions may change behaviour.
 
+## [0.2.0] — 2026-12-13
+
+Product completion pass. No working feature was removed.
+
+### Added
+
+- `reconx scan <target>` runs a complete assessment in one command: scope check,
+  scan creation, dashboard (started or reused), every enabled stage, live events,
+  AI analysis, automatic Markdown/HTML/JSON reports and a final summary.
+- The everyday commands are now `reconx`, `reconx scan <target>`, `reconx history`,
+  `reconx report [scan-id]` and `reconx stop [scan-id]`. Advanced management is
+  under `reconx scans ...`, `reconx reports ...`, `reconx graph ...` and
+  `reconx approvals ...`.
+- JSON reports, plus a coverage section that names every stage that did not
+  complete. Reports are registered as evidence.
+- Dashboard sections: Assets, Evidence and Settings. A scan selector switches
+  between stored scans, the URL hash keeps the current view, and the attack-surface
+  graph gained readable labels, a legend, a minimap and correct pointer targets.
+- The TUI has Findings and Reports tabs.
+- AI requests retry a bounded number of times, repair safe JSON defects, validate
+  the schema and keep a failure artifact. Authentication errors are not retried.
+- The dashboard launcher reuses a server only when it serves the same database.
+
+### Fixed
+
+- Nuclei v3 was detected as version 1.17 because the version probe read a Go
+  compiler range from the banner. The probe now prefers a labelled version.
+- A URL target lost its scheme and port, so later stages probed port 443 without
+  the operator's path. The input target is stored with the scan and reused.
+- gowitness reported a confusing exit code when Chrome was missing. It now skips
+  the stage with a clear dependency message before the run.
+- dnsx used `-d` and ignored the discovered subdomains. It now uses `-l` with an
+  input file and never guesses a wordlist.
+- Attack-surface labels were drawn at double their position and fell outside the
+  canvas.
+- Execution rows, event details and report rows no longer overflow the panel.
+- An IP target no longer spends a minute in subfinder; the stage is skipped with a
+  reason.
+
+### Verified
+
+- 198 automated tests pass; lint, format and the repository security guard pass.
+- Real binaries on Kali: subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1, katana 1.9.0,
+  gowitness 3.2.2, ffuf 2.3.0, nuclei 3.11.1. dnsx, httpx, katana and ffuf were
+  executed against a local lab server; gowitness was probed but could not run
+  because no Chrome/Chromium is installed.
+- A full `reconx scan` against `http://127.0.0.1:9100` completed with 3 assets,
+  2 endpoints and all three reports, and the dashboard rendered the same rows.
+
 ## [0.1.1] — 2026-12-12
 
 Release-readiness fixes. No feature was removed.

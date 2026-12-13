@@ -94,7 +94,7 @@ Copy `examples/scope.txt`, replace `example.com` with a target **you are authori
 test**, and keep the exclusions you want.
 
 ```bash
-reconx scan init example.org --scope-file examples/scope.txt --note "TICKET-1"
+reconx scans init example.org --scope-file examples/scope.txt --note "TICKET-1"
 ```
 
 The command asks you to type `yes` to confirm authorization, or accepts `--yes` for a
@@ -102,10 +102,19 @@ non-interactive run. The confirmation and note are stored with the scan.
 
 ## 7. Run a scan
 
+One command runs the complete assessment, opens the dashboard and writes all reports:
+
 ```bash
-reconx scan list
-reconx scan start <scan-id>
-reconx scan status <scan-id>
+reconx scan example.org
+```
+
+Advanced management of an existing scan:
+
+```bash
+reconx history
+reconx scans start <scan-id>
+reconx scans status <scan-id>
+reconx stop <scan-id>
 ```
 
 Watch it live in the terminal interface:
@@ -123,10 +132,11 @@ Keys: `r` refresh, `s` start, `p` pause, `u` resume, `x` cancel, `a` approve,
 reconx graph show <scan-id>              # execution graph
 reconx graph show <scan-id> --surface    # attack surface
 reconx graph show <scan-id> --timeline   # timeline
-reconx report generate <scan-id>
+reconx report <scan-id>
 ```
 
-The report is written to the workspace `reports/` directory. The path is printed.
+Reports are written to the workspace `reports/` directory in Markdown, HTML and JSON.
+The paths are printed.
 
 ## 9. Approve active tools (optional)
 
@@ -134,11 +144,12 @@ The report is written to the workspace `reports/` directory. The path is printed
 
 1. Set `enabled: true` for the tool in `config/tools.yaml`.
 2. For ffuf, set `options.wordlist` to a wordlist path.
-3. `reconx scan start <scan-id>` — the scan stops with a pending approval.
-4. `reconx approvals list <scan-id>` and `reconx approvals approve <approval-id>`.
-5. `reconx scan start <scan-id>` again. Only the approved stage runs.
+3. `reconx scans start <scan-id>` — the scan stops with a pending approval.
+4. Approve it in the dashboard, or run `reconx approvals list <scan-id>` and
+   `reconx approvals approve <approval-id>`.
+5. `reconx scans start <scan-id>` again. Only the approved stage runs.
 
-A failed tool creates a retry approval. `reconx scan retry <scan-id> <execution-id>`
+A failed tool creates a retry approval. `reconx scans retry <scan-id> <execution-id>`
 creates a new attempt after approval; earlier attempts stay in history.
 
 ## 10. What to report

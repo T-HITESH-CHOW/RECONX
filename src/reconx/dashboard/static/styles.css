@@ -196,10 +196,22 @@ button { font-family: inherit; }
 .toggle { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 5px; }
 
 .graph-wrap {
-  display: grid; grid-template-columns: 1fr 300px; gap: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px;
   height: calc(100vh - 190px); min-height: 420px;
 }
-#graph { width: 100%; height: 100%; background: #0d131a; border: 1px solid var(--border); cursor: grab; }
+.graph-stage { position: relative; min-width: 0; min-height: 0; }
+#graph { width: 100%; height: 100%; background: #0d131a; border: 1px solid var(--border); cursor: grab; display: block; }
+.graph-legend {
+  position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 10px;
+  padding: 6px 8px; background: rgba(11, 15, 20, 0.88); border: 1px solid var(--border);
+  font-family: var(--mono); font-size: 10px; color: var(--text-2); pointer-events: none;
+}
+.legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.legend-item i { width: 7px; height: 7px; display: inline-block; border-radius: 50%; }
+#minimap {
+  position: absolute; right: 10px; bottom: 10px; width: 180px; height: 110px;
+  background: rgba(11, 15, 20, 0.9); border: 1px solid var(--border); pointer-events: none;
+}
 #graph.dragging { cursor: grabbing; }
 
 .node { cursor: pointer; }
@@ -216,7 +228,8 @@ button { font-family: inherit; }
 .detail dd { margin: 0; font-family: var(--mono); font-size: 11px; word-break: break-word; }
 
 .exec-list { display: flex; flex-direction: column; gap: 1px; background: var(--border); }
-.exec { background: var(--surface); padding: 10px 12px; display: grid; grid-template-columns: 120px 1fr 110px 70px; gap: 10px; align-items: center; }
+.exec { background: var(--surface); padding: 10px 12px; display: grid; grid-template-columns: 100px minmax(0, 1fr) 90px 110px; gap: 10px; align-items: center; }
+.exec .lab, .exec .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exec .tool { font-family: var(--mono); font-size: 12px; }
 .exec .lab { color: var(--text-2); font-size: 12px; }
 .exec .st { font-family: var(--mono); font-size: 11px; }
@@ -226,15 +239,16 @@ button { font-family: inherit; }
 .exec .st.pending { color: var(--muted); }
 
 .event-list { display: flex; flex-direction: column; }
-.event { display: grid; grid-template-columns: 170px 190px 1fr; gap: 10px; padding: 6px 2px; border-bottom: 1px solid #1c2733; font-family: var(--mono); font-size: 11.5px; }
+.event { display: grid; grid-template-columns: 160px 175px minmax(0, 1fr); gap: 10px; padding: 6px 2px; border-bottom: 1px solid #1c2733; font-family: var(--mono); font-size: 11.5px; }
+.event > * { min-width: 0; }
 .event .ts { color: var(--muted); }
 .event .type { color: var(--info); }
 .event .detail { border: 0; background: none; padding: 0; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .table { display: flex; flex-direction: column; gap: 1px; background: var(--border); }
-.row { background: var(--surface); padding: 9px 12px; display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 10px; align-items: center; }
-.row .key { font-family: var(--mono); font-size: 12px; }
-.row .sub { color: var(--text-2); font-size: 12px; }
+.row { background: var(--surface); padding: 9px 12px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.row .key { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .sub { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty { color: var(--muted); font-family: var(--mono); font-size: 12px; padding: 10px 2px; }
 
 .statusbar {
@@ -248,6 +262,13 @@ button { font-family: inherit; }
 .live-dot.off { background: var(--error); }
 .small { font-size: 11px; }
 .muted { color: var(--muted); }
+
+.scan-select {
+  margin-top: 4px; max-width: 320px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px;
+  font-family: var(--mono); font-size: 11px;
+}
+.mono { font-family: var(--mono); }
 
 @media (max-width: 1100px) {
   .shell { grid-template-columns: 180px 1fr; }

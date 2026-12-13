@@ -15,22 +15,39 @@ class DnsxAdapter(ToolAdapter):
     stage = "resolve"
     spec = DNSX
 
+    def _targets(self, ctx: ToolContext) -> list[str]:
+        targets = ctx.option("targets") or []
+        if isinstance(targets, str):
+            targets = [item for item in targets.splitlines() if item.strip()]
+        return [str(item) for item in targets if str(item).strip()]
+
     def build_argv(self, ctx: ToolContext) -> list[str]:
-        return [
-            DNSX.binaries[0],
-            "-d",
-            ctx.target,
-            "-json",
-            "-silent",
-            "-a",
-            "-aaaa",
-            "-cname",
-            "-mx",
-            "-ns",
-            "-txt",
-            "-resp",
-            "-nc",
-        ]
+        # dnsx resolves hosts from -l and brute-forces names from -d. The
+        # orchestrator passes discovered subdomains, so use -l. Never pass a
+        # brute-force wordlist here: dnsx needs -w for that, and an empty
+        # wordlist is a configuration error.
+        targets = self._targets(ctx)
+        argv = [ctx.binary or DNSX.binaries[0]]
+        if targets:
+            argv.extend(["-l", str(ctx.write_input("dnsx", targets))])
+        else:
+            argv.extend(["-d", ctx.target])
+        argv.extend(
+            [
+                "-json",
+                "-silent",
+                "-a",
+                "-aaaa",
+                "-cname",
+                "-mx",
+                "-ns",
+                "-txt",
+                "-resp",
+                "-duc",
+                "-nc",
+            ]
+        )
+        return argv
 
     def parse(self, ctx: ToolContext, outcome: RunOutcome) -> ParseResult:
         result = ParseResult()

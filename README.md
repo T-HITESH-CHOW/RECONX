@@ -81,7 +81,7 @@ python run.py doctor     # checks Python, packages, workspace, database, tools, 
 ## Live dashboard
 
 ```bash
-python run.py scan run example.com --yes   # create, run and open the dashboard
+python run.py scan example.com --yes       # create, run, report and open the dashboard
 python run.py dashboard                    # open the newest scan
 python run.py dashboard --port 9000 --no-browser
 ```
@@ -116,27 +116,33 @@ These environment variables override the files: `RECONX_CONFIG`, `RECONX_WORKSPA
    python run.py demo
    ```
 
-2. Create a scan for a target you are authorized to test. The command asks you to type
-   `yes`. For scripts, add `--yes`:
+2. Run a complete assessment for a target you are authorized to test. The command asks
+   you to type `yes`. For scripts, add `--yes`:
 
    ```bash
-   python run.py scan init example.com --note "PROGRAM-1234"
+   python run.py scan example.com --note "PROGRAM-1234"
    ```
 
-   Add scope rules with `--scope example.com --exclude admin.example.com`, or use a
-   file: `--scope-file examples/scope.txt`.
+   This one command validates the scope, creates the scan, starts the dashboard at
+   <http://127.0.0.1:8765/>, runs every enabled stage, streams events, writes Markdown,
+   HTML and JSON reports, and prints the assessment summary. Add
+   `--exclude admin.example.com` or `--allow-private` for a local lab.
 
-3. Copy the scan id from the output, then start and watch the scan:
+3. Review the results:
 
    ```bash
-   python run.py scan list
-   python run.py scan start scan_20261212_120000_ab12cd
-   python run.py scan status scan_20261212_120000_ab12cd
+   python run.py history            # recent scans, newest first
+   python run.py report <scan-id>   # write all report formats again
+   python run.py dashboard --scan <scan-id>
    ```
 
-4. Show the results:
+   The dashboard has these sections: Overview, Attack Surface, Execution Graph, Live
+   Activity, Findings, Assets, Evidence, Approvals, Reports and Settings.
+
+4. Stop a running scan or show the terminal graphs:
 
    ```bash
+   python run.py stop <scan-id>
    python run.py graph show <scan-id>              # execution graph
    python run.py graph show <scan-id> --surface    # attack surface
    python run.py graph show <scan-id> --timeline   # event timeline
@@ -147,8 +153,11 @@ These environment variables override the files: `RECONX_CONFIG`, `RECONX_WORKSPA
    ```bash
    python run.py approvals list <scan-id>
    python run.py approvals approve <approval-id>
-   python run.py scan start <scan-id>
+   python run.py scans start <scan-id>
    ```
+
+   `ffuf` and `nuclei` are active tools and always need approval. Enable them in
+   `config/tools.yaml` first.
 
 Run `python run.py` with no arguments to open the terminal interface. It never starts a
 scan by itself.
@@ -156,12 +165,28 @@ scan by itself.
 ## Reports
 
 ```bash
-python run.py report generate <scan-id> --format both
+python run.py report               # newest scan, all formats
+python run.py report <scan-id> --format json
 ```
 
-Reports are built from stored evidence only. They are written to
-`<workspace>/reports/<scan-id>-<target>-<timestamp>.md` and `.html`, and the command
-prints both full paths.
+`reconx scan` writes all three formats automatically. Reports are built from stored
+rows only. They are written to `<workspace>/reports/` as `.md`, `.html` and `.json`, and
+registered as evidence for the dashboard. Each report lists coverage limits: a stage
+that did not run means the related coverage was not achieved. Outcomes from scanners
+are observations, not confirmed vulnerabilities.
+
+## The five everyday commands
+
+```bash
+reconx                       # terminal interface
+reconx scan <target>         # full assessment, dashboard and reports
+reconx history               # recent scans
+reconx report [scan-id]      # write reports
+reconx stop [scan-id]        # cancel a running scan
+```
+
+Advanced management lives under `reconx scans ...`, `reconx reports ...`,
+`reconx graph ...` and `reconx approvals ...`.
 
 ## Documentation
 

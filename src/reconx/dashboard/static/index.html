@@ -16,6 +16,7 @@
   <div class="scan-head">
     <div class="scan-id" id="scan-id">—</div>
     <div class="scan-target" id="scan-target">no scan selected</div>
+    <select class="scan-select" id="scan-select" aria-label="Select a scan"></select>
   </div>
   <div class="head-state">
     <span class="chip" id="scan-status">idle</span>
@@ -33,8 +34,12 @@
     <button class="nav-item" data-view="activity">Live Activity</button>
     <div class="nav-group">Evidence</div>
     <button class="nav-item" data-view="findings">Findings</button>
+    <button class="nav-item" data-view="assets">Assets</button>
+    <button class="nav-item" data-view="evidence">Evidence</button>
     <button class="nav-item" data-view="approvals">Approvals <span class="badge" id="approval-count">0</span></button>
     <button class="nav-item" data-view="reports">Reports</button>
+    <div class="nav-group">System</div>
+    <button class="nav-item" data-view="settings">Settings</button>
     <div class="sidebar-foot">
       <div class="tool-line" id="tool-summary">0 tools</div>
       <div class="small muted">127.0.0.1 only</div>
@@ -73,7 +78,11 @@
         <span class="small muted" id="graph-count"></span>
       </div>
       <div class="graph-wrap">
-        <svg id="graph" role="img" aria-label="Attack-surface graph"></svg>
+        <div class="graph-stage">
+          <svg id="graph" role="img" aria-label="Attack-surface graph"></svg>
+          <div class="graph-legend" id="graph-legend"></div>
+          <svg id="minimap" aria-label="Graph minimap"></svg>
+        </div>
         <aside class="detail" id="detail"><p class="muted small">Select a node to inspect it.</p></aside>
       </div>
     </section>
@@ -96,12 +105,25 @@
       <div class="panel"><div class="panel-head"><h2>Findings</h2></div><div id="findings-list" class="table"></div></div>
     </section>
 
+    <section class="view" id="view-assets">
+      <div class="panel"><div class="panel-head"><h2>Assets</h2><span class="small muted" id="asset-count"></span></div><div id="assets-list" class="table"></div></div>
+    </section>
+
+    <section class="view" id="view-evidence">
+      <div class="panel"><div class="panel-head"><h2>Evidence</h2><span class="small muted">files written by tools and reports</span></div><div id="evidence-list" class="table"></div></div>
+    </section>
+
     <section class="view" id="view-approvals">
       <div class="panel"><div class="panel-head"><h2>Approvals</h2></div><div id="approvals-list" class="table"></div></div>
     </section>
 
     <section class="view" id="view-reports">
       <div class="panel"><div class="panel-head"><h2>Generated reports</h2></div><div id="reports-list" class="table"></div></div>
+      <p class="small muted">Reports are written automatically at the end of every scan. For an older scan, run <code>reconx report &lt;scan-id&gt;</code>.</p>
+    </section>
+
+    <section class="view" id="view-settings">
+      <div class="panel"><div class="panel-head"><h2>Settings</h2><span class="small muted">read-only</span></div><div id="settings-list" class="table"></div></div>
     </section>
   </main>
 </div>

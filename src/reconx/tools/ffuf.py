@@ -28,7 +28,7 @@ class FfufAdapter(ToolAdapter):
             base = f"https://{base}"
         url = base.rstrip("/") + "/FUZZ"
         return [
-            FFUF.binaries[0],
+            ctx.binary or FFUF.binaries[0],
             "-u",
             url,
             "-w",

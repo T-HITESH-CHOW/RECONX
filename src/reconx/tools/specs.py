@@ -37,6 +37,8 @@ DNSX = ToolSpec(
 HTTPX = ToolSpec(
     name="httpx",
     # Kali ships ProjectDiscovery httpx as "httpx-toolkit" to avoid the Python package clash.
+    # Keep "httpx" first so a local PATH override wins; the version probe rejects a
+    # binary that does not answer with a ProjectDiscovery version string.
     binaries=("httpx", "httpx-toolkit"),
     version_args=("-version",),
     min_major=1,
@@ -52,6 +54,7 @@ WAYMORE = ToolSpec(
     name="waymore",
     binaries=("waymore",),
     version_args=("--version",),
+    version_optional=True,
     description="Historical URL discovery from web archives",
     install_url="https://github.com/xnl-h4ck3r/waymore",
     install_hint="pip install waymore   or   sudo apt install waymore",

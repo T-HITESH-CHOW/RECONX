@@ -220,11 +220,21 @@ def _confirm_authorization(yes: bool) -> None:
 
 
 def _latest_scan(settings: Settings):
-    scans = repo.list_scans(settings.database_url, limit=1)
-    if not scans:
+    scan = repo.current_scan(settings.database_url)
+    if scan is None:
         console.print("[yellow]No scans yet.[/yellow] Run: reconx scan <target>")
         raise typer.Exit(2)
-    return scans[0]
+    return scan
+
+
+def _latest_report_scan(settings: Settings):
+    scan = repo.latest_completed_scan(settings.database_url) or repo.current_scan(
+        settings.database_url
+    )
+    if scan is None:
+        console.print("[yellow]No scans yet.[/yellow] Run: reconx scan <target>")
+        raise typer.Exit(2)
+    return scan
 
 
 @app.command("scan")
@@ -262,7 +272,7 @@ def scan_target(
     Emitter(settings.database_url, scan.id).emit(
         EventType.SCAN_CREATED, target=scan.target, scope=scope.to_dict()
     )
-    console.print(f"[green]Scan {scan.id}[/green] · {scan.target}")
+    console.print(f"[green]Started[/green] {scan.target} · {scan.status}")
 
     from reconx.core.orchestrator import run_scan
 
@@ -282,7 +292,7 @@ def scan_target(
     except Exception as exc:  # noqa: BLE001 - the scan result is still shown
         console.print(f"[yellow]Report generation failed:[/yellow] {exc}")
 
-    console.print(f"\n[bold]Assessment {scan.id}[/bold]")
+    console.print(f"\n[bold]Assessment {scan.target}[/bold]")
     console.print(f"status:    {final}")
     console.print(
         f"assets:    {counts['assets']}  endpoints: {counts['endpoints']}  "
@@ -300,7 +310,7 @@ def scan_target(
         console.print(f"\n[yellow]{len(pending)} approval(s) waiting:[/yellow]")
         for approval in pending:
             console.print(f"  {approval.id}  {approval.kind:<14} {approval.title}")
-        console.print("Review them in the dashboard or with: reconx approvals list " + scan.id)
+        console.print("Review them in the dashboard or with: reconx approvals list")
     if final in {ScanStatus.FAILED, ScanStatus.CANCELLED}:
         raise typer.Exit(1)
 
@@ -308,29 +318,34 @@ def scan_target(
 @app.command("history")
 def history(
     limit: int = typer.Option(20, "--limit", "-n", help="How many scans to list."),
+    show_ids: bool = typer.Option(False, "--ids", help="Show internal scan ids (advanced)."),
     config: str = typer.Option(None, "--config"),
 ) -> None:
-    """List recent scans, newest first."""
+    """List recent scans by target and date, newest first."""
     settings = _settings(config)
     _ensure_database(settings)
     scans = repo.list_scans(settings.database_url, limit=limit)
     if not scans:
         console.print("No scans yet. Run: reconx scan <target>")
         return
+    current = repo.current_scan(settings.database_url)
     table = Table(pad_edge=False)
-    table.add_column("Scan ID", no_wrap=True)
+    if show_ids:
+        table.add_column("Scan ID", no_wrap=True)
     table.add_column("Target", no_wrap=True)
     table.add_column("Status")
+    table.add_column("Started")
     table.add_column("Created")
     for scan in scans:
-        table.add_row(
-            scan.id,
-            scan.target,
+        row = [
+            scan.target + (" *" if current and current.id == scan.id else ""),
             scan.status,
+            scan.started_at.strftime("%Y-%m-%d %H:%M") if scan.started_at else "-",
             scan.created_at.strftime("%Y-%m-%d %H:%M") if scan.created_at else "-",
-        )
+        ]
+        table.add_row(scan.id, *row) if show_ids else table.add_row(*row)
     console.print(table)
-    console.print("\nOpen one in the dashboard: reconx dashboard --scan <id>")
+    console.print("\nOpen the current scan: reconx dashboard")
 
 
 @app.command("report")
@@ -347,7 +362,7 @@ def report(
     if fmt not in {"md", "html", "json", "both", "all"}:
         console.print("[red]--format must be md, html, json, both or all[/red]")
         raise typer.Exit(2)
-    scan = _resolve_scan(settings, scan_id) if scan_id else _latest_scan(settings)
+    scan = _resolve_scan(settings, scan_id) if scan_id else _latest_report_scan(settings)
     try:
         outputs = generate_report(settings, scan.id, fmt)
     except ValueError as exc:
@@ -359,29 +374,45 @@ def report(
 
 @app.command("stop")
 def stop(
-    scan_id: str = typer.Argument(None, help="Scan ID or prefix (default: all active scans)."),
+    scan_id: str = typer.Argument(None, help="Optional scan ID (default: the current scan)."),
     all_scans: bool = typer.Option(False, "--all", help="Stop every active scan."),
     config: str = typer.Option(None, "--config"),
 ) -> None:
-    """Cancel a running scan and stop its current tool."""
+    """Stop the current scan and its running tool. No scan id is needed."""
     settings = _settings(config)
     _ensure_database(settings)
     active = {ScanStatus.RUNNING, ScanStatus.PAUSED, ScanStatus.AWAITING_APPROVAL}
+    running = [
+        scan for scan in repo.list_scans(settings.database_url, limit=100) if scan.status in active
+    ]
     if scan_id and not all_scans:
         chosen = [_resolve_scan(settings, scan_id)]
+    elif all_scans:
+        chosen = running
+    elif len(running) <= 1:
+        chosen = running
+    elif sys.stdin.isatty():
+        console.print("More than one scan is active. Select one by target and date:")
+        for index, scan in enumerate(running, 1):
+            created = scan.created_at.strftime("%Y-%m-%d %H:%M") if scan.created_at else "-"
+            console.print(f"  {index}. {scan.target} · {scan.status} · {created}")
+        choice = typer.prompt("Number", type=int, default=1)
+        if not 1 <= choice <= len(running):
+            console.print("[red]Invalid selection.[/red]")
+            raise typer.Exit(2)
+        chosen = [running[choice - 1]]
     else:
-        chosen = [
-            scan
-            for scan in repo.list_scans(settings.database_url, limit=100)
-            if scan.status in active
-        ]
+        console.print(
+            "[yellow]More than one scan is active. Pass --all or select from reconx history.[/yellow]"
+        )
+        raise typer.Exit(2)
     if not chosen:
         console.print("No running scans.")
         raise typer.Exit(2)
     for scan in chosen:
         repo.set_scan_status(settings.database_url, scan.id, ScanStatus.CANCELLED, finished=True)
         Emitter(settings.database_url, scan.id).emit(EventType.SCAN_CANCELLED, source="cli")
-        console.print(f"{scan.id}: cancelled")
+        console.print(f"Cancelled scan of {scan.target}.")
 
 
 # ------------------------------------------------------------------------ config
@@ -889,12 +920,13 @@ def scan_retry(
 
 @approvals_app.command("list")
 def approvals_list(
-    scan_id: str = typer.Argument(...), config: str = typer.Option(None, "--config")
+    scan_id: str = typer.Argument(None, help="Optional internal scan id."),
+    config: str = typer.Option(None, "--config"),
 ) -> None:
-    """List approvals for a scan."""
+    """List approvals for the current scan, or a given internal id."""
     settings = _settings(config)
     _ensure_database(settings)
-    scan = _resolve_scan(settings, scan_id)
+    scan = _resolve_scan(settings, scan_id) if scan_id else _latest_scan(settings)
     approvals = repo.list_approvals(settings.database_url, scan.id)
     if not approvals:
         console.print("No approvals for this scan.")

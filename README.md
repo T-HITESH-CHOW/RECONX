@@ -7,16 +7,17 @@
 
 RECONX is a local, scope-checked reconnaissance and web-security assessment framework for
 authorized testing. One command runs the enabled stages, stores every result, writes
-reports, and shows the live attack surface in an interactive 3D dashboard. Active
-stages and every AI proposal wait for a human decision.
+reports, and shows execution and the attack surface in a compact SVG dashboard and a
+terminal interface. Active stages and every AI proposal wait for a human decision.
 
 > **Authorized use only.** Use RECONX only on systems you own or have written permission
 > to test. The tools send real traffic. You are responsible for your targets, your scope
 > and the law. RECONX has no exploitation, credential attacks, evasion or scope bypass.
 
-**Release status:** v0.3.0 (alpha). The core workflow, CLI, dashboard and both graph
-engines are implemented and tested. Live OpenRouter completion is **not verified** in
-this environment because no API key was available. See
+**Release status:** v0.3.0 (alpha). The core workflow, CLI, TUI and dashboard are
+implemented and tested. The interface uses a 2D SVG execution pipeline and a 2D attack
+surface; it does not use WebGL. Live OpenRouter completion is **not verified** in this
+environment because no API key was available. See
 [Testing and verification](#testing-and-verification).
 
 ## Why RECONX
@@ -42,8 +43,9 @@ puts the same pipeline behind one scope model and one database:
 | Persistence | SQLite with migrations; full scan, execution and attempt history |
 | Human control | approvals, pause, resume, cancel, retry; in CLI, TUI and dashboard |
 | Reports | Markdown, HTML and JSON from stored evidence, with coverage limits |
-| Dashboard | local FastAPI app, token-guarded actions, live WebSocket updates |
-| Graphs | 3D orbital attack surface, 3D execution graph, live activity view, 2D SVG fallback |
+| Dashboard | local FastAPI app, compact SVG views, token-guarded actions, live WebSocket updates |
+| Pipeline | input → processor → output graph from stored workflow dependencies; pan, zoom, minimap and node details |
+| TUI | compact Textual sections for overview, pipeline, surface, results, history, approvals, activity, reports and settings |
 | AI operator | optional OpenRouter analysis, schema-validated proposals, human approval, free models only |
 
 ## Screenshots
@@ -51,84 +53,75 @@ puts the same pipeline behind one scope model and one database:
 These screenshots come from the current application. They use the offline demo scan
 (`reconx demo`) so no third-party target is contacted.
 
-![Dashboard overview](docs/screenshots/overview.png)
+![Operations overview](docs/screenshots/overview.png)
 
-*Overview: real counts, pipeline state, findings by severity and the AI operator panel.*
+*Overview: stored counts, current operation, stage progress and recent events.*
 
-![Attack Surface 3D graph](docs/screenshots/attack-surface.png)
+![Execution pipeline](docs/screenshots/pipeline.png)
 
-*Attack Surface: orbital 3D graph with the scan root as the anchor, blue asset spheres
-and orange/red findings.*
+*Pipeline: target input, processor stages and stored outputs. The selected subfinder
+node shows its real arguments, timings and attempt output.*
 
-![Execution Graph](docs/screenshots/execution-graph.png)
+![Attack surface](docs/screenshots/attack-surface.png)
 
-*Execution Graph: persisted workflow stages, dependencies and status colours.*
+*Attack Surface: a 2D relationship graph built from assets, endpoints and findings.*
 
-![Live Activity](docs/screenshots/live-activity.png)
+![Results](docs/screenshots/results.png)
 
-*Live Activity: the 3D surface and the stored event stream update from the same rows.*
+*Results: findings, assets, evidence and scan comparison.*
 
-![Findings](docs/screenshots/findings.png)
+![Approvals](docs/screenshots/approvals.png)
 
-*Findings: stored observations with their source, status and severity.*
+*Approvals: proposed operation, reason, scope, impact and the approve/reject actions.*
 
 ![Reports](docs/screenshots/reports.png)
 
 *Reports: the Markdown, HTML and JSON files written for the scan.*
 
-The three finding rows in the demo screenshots were inserted into the temporary demo
-database as clearly identified demonstration data. They are not scanner output.
+![Terminal interface](docs/screenshots/tui-pipeline.png)
 
-## Attack Surface visualization
+*TUI pipeline at 120×40: compact stage table, fixed tool-name column and context shortcuts.*
 
-The Attack Surface view is built from `assets`, `relations`, `endpoints` and `findings`.
+The three finding rows and one approval in the demo screenshots were inserted into the
+temporary demo database as clearly identified demonstration data. They are not scanner
+output. The screenshots use the offline `reconx demo` scan.
 
-- Root domain: large central core with a soft glow.
-- Subdomains and domains: medium metallic spheres.
-- IP addresses: blue spheres.
-- Services, technologies and certificates: smaller compact nodes.
-- Endpoints: small satellites attached to their host.
-- Findings: emissive orange or red spheres, coloured by severity.
+## Attack Surface
 
-Node identity always comes from the stored node `kind`. Search highlights matches, the
-two filters hide findings or endpoints, and clicking a node opens its stored fields.
-Edge pulses and orbit particles show real graph relationships only.
+The Attack Surface view is a separate 2D graph built from `assets`, `relations`,
+`endpoints` and `findings`. It does not show execution dependencies.
 
-## 3D orbital graph and physics
+- Target: blue anchor on the left.
+- Domains and subdomains: middle-left column.
+- IP addresses, services, technologies and certificates: middle-right column.
+- Endpoints and findings: right columns.
+- Findings use severity colour; other nodes use their stored kind.
 
-The 3D view is a Three.js engine in `src/reconx/dashboard/static/graph3d.js`. Three.js
-0.160.0 is vendored locally; the dashboard makes no CDN request.
+Relationships are the stored edges only. Search hides non-matching nodes, two filters
+hide findings or endpoints, and clicking a node opens its stored fields and JSON data.
+Drag to pan, use the wheel to zoom and press Fit to frame the graph.
 
-**Physics**
+## Execution pipeline
 
-- Grid-hashed node repulsion; no O(n²) pass over all nodes.
-- Spring attraction along every real edge, with rest length from node radius.
-- Collision push so spheres do not overlap.
-- Weak pull toward the BFS parent, so related assets stay near their host.
-- Centre gravity, a hard bounding radius, damping and a speed cap.
-- The simulation settles, then the camera fits the final layout once. Idle motion is
-  small and can be disabled.
+The Pipeline view answers a different question: what ran, in what order, and why?
 
-**Interaction**
+- Input node: target, scope counts and authorization note.
+- Processor nodes: only workflow stages recorded for this scan. Each shows the tool
+  name, status, duration, attempts, result count and a short explanation.
+- Output nodes: assets, endpoints, findings and reports with real stored counts.
+- Edges: stored `depends_on` relationships. An input edge is added only for a stage
+  with no recorded dependency. Result edges are drawn only when rows carry that
+  adapter as their source.
+- Branching and merge points follow the stored graph; the view does not invent a fixed
+  chain.
 
-- Drag a node; connected nodes respond through springs.
-- Left-drag to orbit, right-drag or shift-drag to pan, wheel to zoom.
-- Click to select, double-click to focus a node and its direct neighbours.
-- Fit, reset layout, search highlight and 3D/2D switch.
-- HTML labels with overlap removal; labels stay readable at different zoom levels.
+Selecting a node shows the stored command arguments, start and end times, exit code,
+attempts, retry history, error text and bounded stdout/stderr excerpts. Tool versions
+are not stored in scan records, so the detail panel says so instead of guessing.
 
-**Rendering**
-
-- Instanced sphere groups, one draw call per material and texture.
-- Geometry detail drops above 120 and 320 nodes.
-- Server caps the surface graph at 1,500 nodes.
-- A reduced-motion switch stops pulses, orbit particles and idle drift.
-- Without WebGL, the original SVG renderer is used and the 3D control is disabled.
-
-Measured on 13 Dec 2026 in Chromium with ANGLE on an AMD Radeon 740M integrated GPU at
-1600×1000: 474 nodes and 628 edges rendered at 60 fps with 16 draw calls and 119,452
-triangles. The in-page counter showed the same numbers. This is one measurement on one
-machine, not a general guarantee. Software-only WebGL (SwiftShader) is much slower.
+The frontend is plain ES modules with SVG and CSS. There is no React build step, no
+Three.js, no WebGL and no GPU particle system. Pan, zoom, fit, minimap, search and
+status colours are local operations over the snapshot.
 
 ## AI Operator and OpenRouter
 
@@ -203,7 +196,7 @@ reconx ai disable
 | [httpx](https://github.com/projectdiscovery/httpx) | live HTTP services | no | Adapter and parser tested; real 1.13.1 run |
 | [waymore](https://github.com/xnl-h4ck3r/waymore) | historical URLs | no | Adapter and parser tested with fixture binary; not installed here |
 | [katana](https://github.com/projectdiscovery/katana) | crawling | no | Adapter and parser tested; real 1.9.0 run |
-| [gowitness](https://github.com/sensepost/gowitness) | screenshots | no | Adapter tested; needs Chrome/Chromium, which is missing here |
+| [gowitness](https://github.com/sensepost/gowitness) | screenshots | no | Adapter tested; needs Chrome/Chromium; screenshot run not performed here |
 | [ffuf](https://github.com/ffuf/ffuf) | content discovery | **yes** | Adapter tested; real 2.3.0 run against a local lab |
 | [nuclei](https://github.com/projectdiscovery/nuclei) | template checks | **yes** | v3 parser and version detection tested; no template run here |
 
@@ -371,20 +364,20 @@ reconx demo
 # 3. Run an assessment on a target you are authorized to test
 reconx scan example.com --note "PROGRAM-1234"
 
-# 4. List scans, newest first
+# 4. List scans by target and date, newest first
 reconx history
 
-# 5. Rebuild all reports for a scan (newest if omitted)
-reconx report <scan-id>
+# 5. Write reports for the latest completed scan
+reconx report
 
-# 6. Cancel a running scan (all active scans if omitted)
-reconx stop <scan-id>
+# 6. Stop the current scan
+reconx stop
 ```
 
-`reconx scan` asks you to type `yes`. For scripts, add `--yes`. The command creates the
-scan, starts the dashboard, runs every enabled stage, writes Markdown, HTML and JSON
-reports, and prints a summary. If an active stage needs approval, the scan ends as
-`awaiting_approval`.
+Scan ids stay internal. RECONX restores the newest active scan, or the newest scan,
+after a restart. If more than one scan is active, `reconx stop` asks you to choose by
+target and date. Use `reconx history --ids` and the advanced commands only when you
+need an internal id for debugging.
 
 ```bash
 # local lab only
@@ -393,9 +386,12 @@ reconx scan http://127.0.0.1:8000 --allow-private --yes --no-browser
 # exclude part of the scope
 reconx scan example.com --exclude admin.example.com --yes
 
-# open the dashboard for an existing scan
+# open the dashboard on the current scan
+reconx dashboard
+reconx dashboard --port 9000 --no-browser
+
+# advanced: select a scan by internal id
 reconx dashboard --scan <scan-id>
-reconx dashboard --scan <scan-id> --port 9000 --no-browser
 ```
 
 ## CLI command reference
@@ -404,18 +400,18 @@ reconx dashboard --scan <scan-id> --port 9000 --no-browser
 | --- | --- |
 | `reconx` | Terminal interface (TUI); never starts a scan by itself |
 | `reconx scan <target>` | Full assessment: validate, run, report and open the dashboard |
-| `reconx history [--limit N]` | List recent scans |
-| `reconx report [scan-id] [--format md\|html\|json\|both\|all]` | Write reports |
-| `reconx stop [scan-id] [--all]` | Cancel one or all active scans |
+| `reconx history [--limit N] [--ids]` | List recent scans by target and date |
+| `reconx report [scan-id] [--format md\|html\|json\|both\|all]` | Write reports; latest completed scan by default |
+| `reconx stop [scan-id] [--all]` | Stop the current scan; ask when several are active |
 | `reconx demo [--workspace DIR]` | Offline demo with fixture tools |
 | `reconx doctor` | Check Python, database, workspace, tools, AI and TUI |
 | `reconx setup` | First-run wizard |
-| `reconx dashboard [--scan ID] [--port N] [--no-browser]` | Local dashboard |
+| `reconx dashboard [--scan ID] [--port N] [--no-browser]` | Local dashboard; current scan by default |
 | `reconx tools list` | Installed tools, versions, paths and enabled state |
 | `reconx tools check` | Detect tools and print install guidance |
 | `reconx ai status \| test \| analyze <scan-id> \| enable \| disable` | AI operator |
 | `reconx scans list \| status \| pause \| resume \| cancel <scan-id>` | Advanced scan control |
-| `reconx approvals list \| approve \| reject <id>` | Human decisions |
+| `reconx approvals list [scan-id] \| approve \| reject <id>` | Human decisions; current scan by default |
 | `reconx graph show <scan-id> [--surface \| --timeline]` | Terminal graphs |
 | `reconx reports generate <scan-id>` | Reports from stored evidence |
 | `reconx integrations status \| export <scan-id>` | Burp and Caido export |
@@ -430,28 +426,45 @@ Full reference: [docs/command-reference.md](docs/command-reference.md).
 ## Dashboard
 
 ```bash
-reconx dashboard --scan <scan-id>
+reconx dashboard
 ```
 
 The dashboard runs at `http://127.0.0.1:8765/`, reads the same SQLite database as the
-CLI, and binds to localhost only. A per-process token is required for pause, resume,
-cancel and approval actions. The token is written into the page and is not stored.
+CLI and TUI, and binds to localhost only. A per-process token is required for pause,
+resume, cancel and approval actions. The token is written into the page and is not
+stored.
 
 Views:
 
-- **Overview** — counts, pipeline, findings by severity, AI operator panel.
-- **Attack Surface** — 3D orbital graph, search, filters, fit, reset, 3D/2D switch,
-  reduced-motion switch, node details and JSON export.
-- **Execution Graph** — 3D workflow orbit plus the same stages as an accessible list.
-- **Live Activity** — a live surface graph and the stored event stream.
-- **Findings, Assets, Evidence** — stored rows and artifacts with size and SHA-256.
-- **Approvals** — approve or reject pending requests from the page.
-- **Reports** — open generated Markdown, HTML and JSON in a new tab.
-- **Settings** — read-only scan state, AI state and tool progress.
+- **Overview** — stored counts, active operation, stage progress and recent events.
+- **Pipeline** — 2D input → processor → output graph with real dependencies, pan,
+  zoom, minimap, search and a node detail panel with command and output excerpts.
+- **Attack Surface** — separate 2D relationship graph with search, filters, fit and
+  JSON export.
+- **Results** — findings, assets, evidence and comparison with the previous completed
+  scan of the same target.
+- **History** — select a scan by target and date.
+- **Approvals** — proposed operation, reason, scope, impact and decisions.
+- **Activity** — the stored event stream.
+- **Reports** — open generated Markdown, HTML and JSON.
+- **Settings** — read-only scan state, AI state and internal identifiers.
 
-The URL hash keeps the current view (`#surface`, `#reports`, ...). The header select
+The URL hash keeps the current view (`#pipeline`, `#reports`, ...). The header select
 switches scans. More detail: [docs/dashboard.md](docs/dashboard.md) and
-[docs/graph-3d.md](docs/graph-3d.md).
+[docs/pipeline.md](docs/pipeline.md).
+
+## Terminal interface
+
+Run `reconx` with no subcommand to open the Textual interface. It restores the newest
+active scan, or the newest scan, and reads the same database as the dashboard.
+
+Sections: `1` Overview, `2` Pipeline, `3` Surface, `4` Results, `5` History,
+`6` Approvals, `7` Activity, `8` Reports, `9` Settings. The header shows target, status,
+elapsed time and the active operation. The bottom line shows context shortcuts.
+
+The layout is tested at 80×24, 100×30, 120×40 and 160×50. Tool names have a fixed
+column width; the inspector hides below 110 columns and the navigation wraps instead of
+clipping. Backgrounds are opaque and set in CSS. No value is simulated.
 
 ## Scan workflow
 
@@ -523,16 +536,17 @@ Local environment: Kali GNU/Linux Rolling, Python 3.14.10 in `.venv`.
 
 | Check | Result |
 | --- | --- |
-| `pytest` | **208 passed**, 0 failed |
+| `pytest` | **216 passed**, 0 failed |
 | `ruff check .` | clean |
 | `ruff format --check .` | clean, 115 files |
-| `python tools/ci_security.py` | clean, 136 files |
+| `python tools/ci_security.py` | clean, 146 files |
 | CI workflow | GitHub Actions: security + tests on Python 3.12, 3.13 and 3.14 |
-| Dashboard in Chromium | all views loaded; no console errors |
-| 3D graph | 17 nodes at 60 fps; 474 nodes / 628 edges at 60 fps on AMD Radeon 740M |
-| Reconnect | WebSocket closed, status returned to `live` with the same graph |
-| WebGL disabled | SVG fallback shown; 3D control disabled |
-| Reduced motion | animation stopped as expected |
+| TUI layout | 80×24, 100×30, 120×40 and 160×50 in the Textual test harness |
+| Dashboard in Chromium | all views loaded; 0 console errors |
+| Pipeline | 14 nodes and 16 edges from stored dependencies and results in the demo scan |
+| Responsive dashboard | 1600×1000 and 390×844; no page-level horizontal overflow |
+| Refresh | page reload and browser refresh kept the scan and live stream |
+| Reduced motion | CSS edge animation disabled by the reduced-motion rule |
 
 Test evidence:
 
@@ -543,8 +557,11 @@ Test evidence:
 - Dashboard API, snapshot, static assets and the graph contract are covered in
   `tests/integration/test_dashboard_api.py`.
 - Real tool runs: subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1, katana 1.9.0, ffuf 2.3.0
-  against a local lab; gowitness 3.2.2 version probe only (no Chrome); nuclei 3.11.1
+  against a local lab; gowitness 3.2.2 version probe only (no screenshot run); nuclei 3.11.1
   version probe only; waymore not installed.
+- 14 Dec local lab: `reconx scan http://127.0.0.1:9101 --allow-private --yes
+  --no-browser` completed with 3 assets, 2 endpoints, 4 executions, 31 events, 0 findings
+  and three reports. The new dashboard showed the same rows and 0 console errors.
 
 **Not verified:** live OpenRouter completion (no OpenRouter API key was available in the
 validation environment), nuclei template execution,
@@ -557,15 +574,20 @@ macOS, and PostgreSQL migrations. See [docs/PROJECT_STATUS.md](docs/PROJECT_STAT
   model-specific JSON compliance and proposal quality are unknown.
 - Adapter tests use fixture binaries and documented output shapes. New releases of a
   tool can change output and break a parser.
-- `gowitness` needs Chrome or Chromium. Without it, the stage is skipped with a reason.
+- `gowitness` needs Chrome or Chromium. Without it, the stage is skipped with a reason. The
+  screenshot path itself was not exercised in this validation.
 - `nuclei` templates download on first use and may need network access.
 - `ffuf` needs a wordlist and is disabled by default.
 - Only SQLite was exercised. The database layer accepts other URLs, but migrations were
   tested on SQLite only.
 - The dashboard is local-only and not hardened for multi-user or remote exposure.
-- The graph is capped at 1,500 surface nodes by the server.
-- Three concurrent 3D views can be open in one browser session; only the active view
-  renders, but each live view keeps its own WebGL context.
+- The surface graph is capped at 1,500 nodes by the server.
+- Tool versions are not stored with scan executions, so the pipeline can show a version
+  only when another record provides it; the detail panel says when it is not available.
+- Scan comparison needs an earlier completed scan of the same target. It compares stored
+  rows, not exploitability.
+- The web frontend is plain ES modules with no build step; React Flow was not added
+  because the existing frontend has no bundler.
 - Windows and macOS are implemented but were not test-run.
 
 ## Roadmap
@@ -577,8 +599,9 @@ These are intentions, not shipped features:
 - Exercise `nuclei` templates, `gowitness` screenshots and `waymore` on a local lab.
 - Test on macOS and Windows (or document WSL2 as the supported path).
 - Validate migrations against PostgreSQL if that path is kept.
-- Continue accessibility and level-of-detail work on the graph for low-end integrated
-  graphics.
+- Continue accessibility work on the pipeline and surface graphs, including keyboard
+  selection and screen-reader summaries.
+- Add saved scope profiles and scan replay after the core workflow.
 
 No roadmap item is claimed as implemented.
 

@@ -1,6 +1,6 @@
 # RECONX project status
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 Version: 0.3.0 (alpha)
 
 This file states exactly what exists, what was tested, and what was not verified.
@@ -13,7 +13,7 @@ This file states exactly what exists, what was tested, and what was not verified
 | Python | 3.14.10 in `.venv` |
 | Installed external tools | subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1 (ProjectDiscovery), katana 1.9.0, gowitness 3.2.2, ffuf 2.3.0, nuclei 3.11.1 |
 | Missing external tools | waymore |
-| Missing dependency | Chrome or Chromium (gowitness needs it) |
+| Browser used for UI checks | system Chromium (headless); gowitness screenshot run not performed |
 | OpenRouter | no API key was available, so no live completion was made |
 
 ## Implemented and tested
@@ -43,10 +43,12 @@ This file states exactly what exists, what was tested, and what was not verified
 | Execution graph from database | done | `test_execution_graph_is_rebuilt_from_database` |
 | Attack-surface graph (NetworkX) | done | used by TUI, CLI and dashboard |
 | One-command `reconx scan <target>` | done, real run | 13 Dec local-lab run: completed, 3 reports |
-| `history`, `report`, `stop` | done | `tests/integration/test_cli.py` |
+| `history`, `report`, `stop` | done; no scan id needed in the normal path | `tests/integration/test_cli.py` |
+| Current-scan restore | done; newest active scan wins, else newest scan | `repo.current_scan`, TUI and dashboard tests |
+| Scan comparison | done; previous completed scan of the same target | `test_scan_comparison_uses_stored_rows` |
 | Automatic Markdown, HTML and JSON reports | done | `tests/unit/test_reporting.py` |
 | CLI (setup, doctor, config, db, tools, ai, scans, approvals, graph, reports, integrations, tui) | done | `tests/integration/test_cli.py` |
-| TUI (7 tabs, keyboard control, live refresh) | done | `tests/integration/test_tui.py` |
+| TUI (9 sections, responsive layout, keyboard control, live refresh) | done | `tests/integration/test_tui.py` at 80×24, 100×30, 120×40 and 160×50 |
 | Setup wizard | done | `tests/integration/test_setup.py` |
 | Doctor | done | `tests/integration/test_doctor.py` |
 | AI schemas and validation | done | `tests/unit/test_ai.py` |
@@ -56,15 +58,16 @@ This file states exactly what exists, what was tested, and what was not verified
 | URL/scope export for Burp and Caido | done | integration tests |
 | Offline demo (`reconx demo`) | done | `tests/integration/test_demo.py` |
 | Dashboard API, websocket, token guard, launcher | done | `tests/integration/test_dashboard_api.py`, `test_dashboard_launch.py` |
-| Dashboard UI (10 views, scan selector, graph interactions) | checked in a headless browser | 13 Dec, demo and real-lab scans |
-| 3D orbital graphs (surface, execution, activity) | done, checked in Chromium | 13 Dec, 474 nodes at 60 fps on an AMD Radeon 740M |
-| Graph physics, drag, orbit, zoom, focus, search | done, checked in Chromium | 13 Dec browser runs |
-| 2D fallback and reduced motion | done, checked | 13 Dec, WebGL disabled launch |
+| Dashboard UI (9 views, scan selector, 2D graph interactions) | checked in a headless browser | 14 Dec, demo scan; 0 console errors |
+| Execution pipeline (input → processors → outputs, dependencies, node details) | done, checked in Chromium | 14 Dec, 14 nodes / 16 edges from stored rows |
+| Attack surface (2D layered SVG, search, filters, fit, export) | done, checked in Chromium | 14 Dec |
+| Responsive dashboard | done, checked | 1600×1000 and 390×844; no page-level horizontal overflow |
+| Reduced motion | done, CSS rule | edge animation disabled under `prefers-reduced-motion` |
 | AI scope-safe options and one follow-up pass | done | `test_orchestrator.py` |
 | Free-model default and paid-model refusal | done | `test_ai.py`, public model list check |
-| Test suite | 208 passed, 0 failed | `pytest` |
+| Test suite | 216 passed, 0 failed | `pytest` |
 | Lint and format | clean | `ruff check .`, `ruff format --check .` |
-| Repository security guard | clean | `python tools/ci_security.py` on 136 files |
+| Repository security guard | clean | `python tools/ci_security.py` on 146 files |
 
 ## External tool verification (13 Dec 2026)
 
@@ -80,6 +83,16 @@ Only installed binaries were executed; everything else stays unverified.
 | gowitness | 3.2.2 | version probe only | needs Chrome/Chromium; the stage now skips with a clear message |
 | nuclei | 3.11.1 | version probe only | v3 detected correctly; not executed (no template run) |
 | waymore | not installed | none | adapter fixture-tested only |
+
+## End-to-end result (14 Dec 2026)
+
+```bash
+RECONX_WORKSPACE=/tmp/reconx-lab-ui reconx scan http://127.0.0.1:9101 --allow-private --yes --no-browser
+```
+
+Result: `completed`, 3 assets, 2 endpoints, 4 executions, 31 events, 0 findings and
+Markdown, HTML and JSON reports. The new 2D dashboard showed the same counts and 14
+pipeline nodes with 12 edges; it reported 0 console errors.
 
 ## End-to-end result (13 Dec 2026)
 

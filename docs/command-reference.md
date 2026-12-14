@@ -8,14 +8,14 @@ All commands run as `python run.py <command>` or, after `pip install -e .`, as
 | Command | Action |
 | --- | --- |
 | `scan <target>` | Validate, create, run and report one assessment. Opens the dashboard. `--yes`, `--no-browser`, `--allow-private`, `--exclude`, `--note`. |
-| `history` | Recent scans, newest first. `--limit N`. |
-| `report [scan-id]` | Write reports for a scan, default the newest. `--format md\|html\|json\|both\|all`. |
-| `stop [scan-id]` | Cancel a running scan. With no id, cancel every active scan. `--all`. |
+| `history` | Recent scans by target and date, newest first. `--limit N`, `--ids` for internal ids. |
+| `report [scan-id]` | Write reports, default the latest completed scan. `--format md\|html\|json\|both\|all`. |
+| `stop [scan-id]` | Stop the current scan. If several are active it asks by target and date. `--all` stops every active scan. |
 | `setup` | First-run wizard: optional AI setup, tool detection, binary paths, workspace, migrations. `--non-interactive` uses current settings. |
 | `doctor` | Environment, package, workspace, database, tool, AI and TUI checks. |
 | `demo` | Offline demonstration with fixture tools. `--workspace DIR` keeps the files. |
 | `tui` | Open the terminal interface. |
-| `dashboard` | Local browser dashboard. `--scan ID`, `--port N`, `--no-browser`. |
+| `dashboard` | Local browser dashboard, current scan by default. `--scan ID`, `--port N`, `--no-browser`. |
 
 `python run.py` with no arguments opens the terminal interface when a TTY is attached.
 With no TTY it prints the help. It never starts a scan by itself.
@@ -24,11 +24,16 @@ With no TTY it prints the help. It never starts a scan by itself.
 
 ```bash
 reconx scan <target> [--yes] [--no-browser] [--allow-private] [--exclude RULE]... [--note TEXT]
-reconx history [--limit N]
-reconx report [scan-id] [--format md|html|json|both|all]
-reconx stop [scan-id] [--all]
+reconx history [--limit N] [--ids]
+reconx report [--format md|html|json|both|all]
+reconx stop [--all]
 reconx
+reconx dashboard
 ```
+
+Scan ids remain internal. The current scan is the newest active scan, or the newest
+scan. The TUI, dashboard, `report` and `stop` use it automatically. Use `--ids` or the
+advanced scan commands only for debugging.
 
 `reconx scan` does all of this in one command:
 
@@ -76,7 +81,7 @@ exclusion. See `examples/scope.txt`.
 ## Approvals
 
 ```bash
-reconx approvals list <scan-id>
+reconx approvals list [scan-id]
 reconx approvals approve <approval-id>
 reconx approvals reject <approval-id>
 ```

@@ -29,6 +29,16 @@ def _stamp(value: datetime | None) -> str | None:
     return value.isoformat(timespec="seconds") + "Z" if value else None
 
 
+def stamp(value: datetime | None) -> str | None:
+    """Public timestamp formatter for the dashboard server."""
+    return _stamp(value)
+
+
+def json_value(raw: str | None) -> Any:
+    """Public JSON reader for the dashboard server."""
+    return _json(raw)
+
+
 def scan_summary(database_url: str, scan: Any) -> dict:
     counts = repo.scan_counts(database_url, scan.id)
     findings = repo.list_findings(database_url, scan.id)
@@ -50,7 +60,13 @@ def scan_summary(database_url: str, scan: Any) -> dict:
     ]
     done = sum(1 for tool in tools if tool["status"] in {"completed", "skipped"})
     failed = sum(1 for tool in tools if tool["status"] in {"failed", "timed_out", "cancelled"})
+    scope = _json(scan.scope_json)
     return {
+        "scope": {
+            "includes": scope.get("includes") or [],
+            "excludes": scope.get("excludes") or [],
+            "allow_private": bool(scope.get("allow_private")),
+        },
         "id": scan.id,
         "target": scan.target,
         "target_type": scan.target_type,
@@ -178,6 +194,7 @@ def surface_graph(database_url: str, scan_id: str, include_findings: bool = True
                 finding.title,
                 "finding",
                 source=finding.source,
+                target=finding.target,
                 severity=finding.severity,
                 status=finding.status,
                 data=_json(finding.evidence_json),
@@ -189,17 +206,55 @@ def surface_graph(database_url: str, scan_id: str, include_findings: bool = True
 
 
 def execution_graph(database_url: str, scan_id: str) -> dict:
-    nodes = [
-        {
-            "id": node.id,
-            "label": node.label,
-            "kind": node.kind,
-            "status": node.status,
-            "execution_id": node.execution_id,
-            "depends_on": _json(node.depends_on_json) or [],
-        }
-        for node in repo.list_workflow_nodes(database_url, scan_id)
-    ]
+    executions = {
+        execution.id: execution for execution in repo.list_executions(database_url, scan_id)
+    }
+    assets_by_source: dict[str, int] = {}
+    for asset in repo.list_assets(database_url, scan_id):
+        assets_by_source[asset.source] = assets_by_source.get(asset.source, 0) + 1
+    endpoints_by_source: dict[str, int] = {}
+    for endpoint in repo.list_endpoints(database_url, scan_id):
+        endpoints_by_source[endpoint.source] = endpoints_by_source.get(endpoint.source, 0) + 1
+    findings_by_source: dict[str, int] = {}
+    for finding in repo.list_findings(database_url, scan_id):
+        findings_by_source[finding.source] = findings_by_source.get(finding.source, 0) + 1
+
+    nodes = []
+    for node in repo.list_workflow_nodes(database_url, scan_id):
+        execution = executions.get(node.execution_id or "")
+        command = _json(execution.command_json) if execution else []
+        metrics = _json(execution.metrics_json) if execution else {}
+        adapter = execution.adapter if execution else node.label
+        attempts = repo.list_attempts(database_url, execution.id) if execution is not None else []
+        exit_codes = [attempt.exit_code for attempt in attempts if attempt.exit_code is not None]
+        nodes.append(
+            {
+                "id": node.id,
+                "label": node.label,
+                "kind": node.kind,
+                "status": node.status,
+                "execution_id": node.execution_id,
+                "depends_on": _json(node.depends_on_json) or [],
+                "adapter": adapter,
+                "stage": execution.stage if execution else None,
+                "target": execution.target if execution else None,
+                "command": command if isinstance(command, list) else [],
+                "started_at": _stamp(execution.started_at) if execution else None,
+                "finished_at": _stamp(execution.finished_at) if execution else None,
+                "duration": _duration(execution.started_at, execution.finished_at)
+                if execution
+                else None,
+                "exit_code": exit_codes[-1] if exit_codes else None,
+                "attempts": len(attempts),
+                "error": execution.error if execution else None,
+                "metrics": metrics if isinstance(metrics, dict) else {},
+                "results": {
+                    "assets": assets_by_source.get(adapter, 0),
+                    "endpoints": endpoints_by_source.get(adapter, 0),
+                    "findings": findings_by_source.get(adapter, 0),
+                },
+            }
+        )
     present = {node["id"] for node in nodes}
     edges = [
         {"source": edge.src, "target": edge.dst, "relation": "depends_on"}
@@ -207,6 +262,86 @@ def execution_graph(database_url: str, scan_id: str) -> dict:
         if edge.src in present and edge.dst in present
     ]
     return {"nodes": nodes, "edges": edges}
+
+
+def scan_comparison(database_url: str, scan_id: str) -> dict:
+    """Compare one scan with the previous completed scan of the same target.
+
+    Only stored rows are compared. A difference is not a vulnerability.
+    """
+    scan = repo.get_scan(database_url, scan_id)
+    if scan is None:
+        return {"available": False, "reason": "scan not found"}
+    previous = None
+    for candidate in repo.list_scans(database_url, limit=200):
+        if (
+            candidate.id != scan.id
+            and candidate.target == scan.target
+            and candidate.status == "completed"
+            and candidate.created_at < scan.created_at
+        ):
+            previous = candidate
+            break
+    if previous is None:
+        return {
+            "available": False,
+            "reason": "no earlier completed scan of this target",
+            "current": {"id": scan.id, "target": scan.target},
+        }
+
+    def assets(scan_ref) -> dict[str, str]:
+        return {
+            f"{asset.kind}:{asset.value}": asset.value
+            for asset in repo.list_assets(database_url, scan_ref.id)
+        }
+
+    def endpoints(scan_ref) -> set[str]:
+        return {endpoint.url for endpoint in repo.list_endpoints(database_url, scan_ref.id)}
+
+    def findings(scan_ref) -> dict[str, str]:
+        return {
+            f"{finding.title}|{finding.target}": finding.severity
+            for finding in repo.list_findings(database_url, scan_ref.id)
+        }
+
+    def technologies(scan_ref) -> set[str]:
+        return {
+            asset.value
+            for asset in repo.list_assets(database_url, scan_ref.id)
+            if asset.kind == "technology"
+        }
+
+    current_assets, previous_assets = assets(scan), assets(previous)
+    current_endpoints, previous_endpoints = endpoints(scan), endpoints(previous)
+    current_findings, previous_findings = findings(scan), findings(previous)
+    current_tech, previous_tech = technologies(scan), technologies(previous)
+
+    return {
+        "available": True,
+        "current": {"id": scan.id, "target": scan.target, "created_at": _stamp(scan.created_at)},
+        "previous": {
+            "id": previous.id,
+            "target": previous.target,
+            "created_at": _stamp(previous.created_at),
+        },
+        "assets": {
+            "added": sorted(set(current_assets) - set(previous_assets)),
+            "removed": sorted(set(previous_assets) - set(current_assets)),
+        },
+        "endpoints": {
+            "added": sorted(current_endpoints - previous_endpoints),
+            "removed": sorted(previous_endpoints - current_endpoints),
+        },
+        "findings": {
+            "added": sorted(set(current_findings) - set(previous_findings)),
+            "resolved": sorted(set(previous_findings) - set(current_findings)),
+        },
+        "technologies": {
+            "added": sorted(current_tech - previous_tech),
+            "removed": sorted(previous_tech - current_tech),
+        },
+        "note": "Differences come from stored scan rows. They are not vulnerability claims.",
+    }
 
 
 def events(database_url: str, scan_id: str, after: int = 0, limit: int = 300) -> dict:

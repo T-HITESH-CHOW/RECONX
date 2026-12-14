@@ -116,6 +116,49 @@ def create_app(
         scan_or_404(scan_id)
         return state.events(database_url, scan_id, after=after, limit=min(limit, 1000))
 
+    @app.get("/api/scans/{scan_id}/comparison")
+    async def scan_comparison(scan_id: str) -> dict:
+        scan_or_404(scan_id)
+        return state.scan_comparison(database_url, scan_id)
+
+    @app.get("/api/scans/{scan_id}/executions/{execution_id}")
+    async def execution_detail(scan_id: str, execution_id: str) -> dict:
+        """Real command, timing, exit status and bounded stdout/stderr excerpts."""
+        scan_or_404(scan_id)
+        execution = repo.get_execution(database_url, execution_id)
+        if execution is None or execution.scan_id != scan_id:
+            raise HTTPException(404, "execution not found")
+        attempts = []
+        for attempt in repo.list_attempts(database_url, execution.id):
+            attempts.append(
+                {
+                    "attempt_no": attempt.attempt_no,
+                    "status": attempt.status,
+                    "started_at": state.stamp(attempt.started_at),
+                    "finished_at": state.stamp(attempt.finished_at),
+                    "exit_code": attempt.exit_code,
+                    "output_lines": attempt.output_lines,
+                    "output_bytes": attempt.output_bytes,
+                    "truncated": attempt.truncated,
+                    "error": attempt.error,
+                    "stdout": _read_output(app, attempt.stdout_path),
+                    "stderr": _read_output(app, attempt.stderr_path),
+                }
+            )
+        return {
+            "id": execution.id,
+            "adapter": execution.adapter,
+            "stage": execution.stage,
+            "target": execution.target,
+            "status": execution.status,
+            "command": state.json_value(execution.command_json),
+            "metrics": state.json_value(execution.metrics_json),
+            "error": execution.error,
+            "started_at": state.stamp(execution.started_at),
+            "finished_at": state.stamp(execution.finished_at),
+            "attempts": attempts,
+        }
+
     # ---------------------------------------------------------------- decisions
     @app.post("/api/scans/{scan_id}/control")
     async def control(scan_id: str, request: Request) -> dict:
@@ -212,6 +255,20 @@ def create_app(
     return app
 
 
+def _read_output(app: FastAPI, raw_path: str | None, limit: int = 20_000) -> str | None:
+    """Read a tool log only when it stays inside this dashboard's workspace."""
+    if not raw_path or not app.state.workspace:
+        return None
+    path = Path(raw_path).resolve()
+    if app.state.workspace not in path.parents or not path.is_file():
+        return None
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(limit)
+    except OSError:
+        return None
+
+
 def _require_token(request: Request, app: FastAPI) -> None:
     supplied = request.headers.get("x-reconx-token", "")
     if not secrets.compare_digest(supplied, app.state.token):
@@ -219,11 +276,12 @@ def _require_token(request: Request, app: FastAPI) -> None:
 
 
 def scan_of(database_url: str, scan_id: str | None) -> str | None:
-    """Resolve the scan to show: the given one, else the newest."""
+    """Resolve the scan to show: the given one, else the current scan."""
     if scan_id:
         scan = repo.get_scan(database_url, scan_id)
         return scan.id if scan else None
-    return state.latest_scan_id(database_url)
+    scan = repo.current_scan(database_url)
+    return scan.id if scan else None
 
 
 def serve(

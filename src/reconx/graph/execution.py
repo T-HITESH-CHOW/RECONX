@@ -15,6 +15,22 @@ def build_execution_graph(database_url: str, scan_id: str) -> nx.DiGraph:
     executions = {
         execution.id: execution for execution in repo.list_executions(database_url, scan_id)
     }
+    results_by_source: dict[str, dict[str, int]] = {}
+    for asset in repo.list_assets(database_url, scan_id):
+        row = results_by_source.setdefault(
+            asset.source, {"assets": 0, "endpoints": 0, "findings": 0}
+        )
+        row["assets"] += 1
+    for endpoint in repo.list_endpoints(database_url, scan_id):
+        row = results_by_source.setdefault(
+            endpoint.source, {"assets": 0, "endpoints": 0, "findings": 0}
+        )
+        row["endpoints"] += 1
+    for finding in repo.list_findings(database_url, scan_id):
+        row = results_by_source.setdefault(
+            finding.source, {"assets": 0, "endpoints": 0, "findings": 0}
+        )
+        row["findings"] += 1
     attempts_by_execution: dict[str, list] = {}
     for execution in executions.values():
         attempts_by_execution[execution.id] = repo.list_attempts(database_url, execution.id)
@@ -48,6 +64,7 @@ def build_execution_graph(database_url: str, scan_id: str) -> nx.DiGraph:
             exit_code=exit_code,
             error=error,
             metrics=metrics,
+            results=results_by_source.get(node.label, {}),
             depends_on=json.loads(node.depends_on_json or "[]"),
         )
 

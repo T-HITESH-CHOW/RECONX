@@ -258,22 +258,92 @@ def test_snapshot_exposes_artifacts_and_reports_only(seeded, tmp_path):
         assert body["text"] == "# report\n"
 
 
-def test_dashboard_serves_the_orbital_graph_assets(seeded):
+def test_dashboard_serves_the_2d_pipeline_assets(seeded):
     url, scan = seeded
     app = create_app(url, scan.id, token="t")
     with TestClient(app, base_url="http://127.0.0.1:8765") as local:
         page = local.get("/")
         app_js = local.get("/static/app.js")
-        script = local.get("/static/graph3d.js")
-        three = local.get("/static/three.module.min.js")
+        script = local.get("/static/pipeline.js")
+        old_three = local.get("/static/three.module.min.js")
     assert page.status_code == 200
-    assert 'id="graph3d"' in page.text
-    assert 'id="execution-graph"' in page.text
-    assert 'id="activity-graph"' in page.text
+    assert 'id="pipeline"' in page.text
+    assert 'id="pipeline-minimap"' in page.text
+    assert 'id="surface"' in page.text
+    assert "graph3d" not in page.text
     assert app_js.status_code == 200
-    assert "./graph3d.js" in app_js.text
+    assert "./pipeline.js" in app_js.text
     assert script.status_code == 200
-    assert "class OrbitalGraph" in script.text
-    assert "./three.module.min.js" in script.text
-    assert three.status_code == 200
-    assert "Three.js" in three.text
+    assert "class Pipeline" in script.text
+    assert old_three.status_code == 404
+
+
+def test_current_scan_prefers_an_active_scan(seeded):
+    url, scan = seeded
+    repo.set_scan_status(url, scan.id, ScanStatus.RUNNING)
+    newer = repo.create_scan(
+        url, "other.example.com", "domain", {"includes": ["other.example.com"]}
+    )
+    repo.set_scan_status(url, newer.id, ScanStatus.COMPLETED)
+    from reconx.dashboard.server import scan_of
+
+    assert scan_of(url, None) == scan.id
+
+
+def test_scan_comparison_uses_stored_rows(tmp_path):
+    url = f"sqlite:///{tmp_path / 'compare.db'}"
+    init_db(url)
+    scope = Scope.from_rules(["example.com"])
+    previous = repo.create_scan(url, "example.com", "domain", scope.to_dict())
+    repo.upsert_asset(url, previous.id, "subdomain", "old.example.com", source="demo")
+    repo.set_scan_status(url, previous.id, ScanStatus.COMPLETED)
+    current = repo.create_scan(url, "example.com", "domain", scope.to_dict())
+    repo.upsert_asset(url, current.id, "subdomain", "new.example.com", source="demo")
+    repo.upsert_endpoint(
+        url,
+        current.id,
+        endpoint_url="https://new.example.com/login",
+        method="GET",
+        status_code=200,
+        content_type="text/html",
+        source="demo",
+    )
+    repo.set_scan_status(url, current.id, ScanStatus.COMPLETED)
+    app = create_app(url, current.id, token="t")
+    with TestClient(app, base_url="http://127.0.0.1:8765") as local:
+        result = local.get(f"/api/scans/{current.id}/comparison").json()
+    assert result["available"] is True
+    assert "subdomain:new.example.com" in result["assets"]["added"]
+    assert "subdomain:old.example.com" in result["assets"]["removed"]
+    assert "https://new.example.com/login" in result["endpoints"]["added"]
+
+
+def test_execution_detail_exposes_real_attempt_output(seeded, tmp_path):
+    url, scan = seeded
+    workspace = tmp_path / "ws"
+    stdout = workspace / "stdout.log"
+    stdout.parent.mkdir(parents=True)
+    stdout.write_text("subfinder result\n", encoding="utf-8")
+    execution = repo.create_execution(
+        url, scan.id, "subfinder", "example.com", "subdomain", ["subfinder", "-d", "example.com"]
+    )
+    attempt = repo.create_attempt(url, execution.id, 1, 60)
+    repo.finish_attempt(
+        url,
+        attempt.id,
+        status="completed",
+        exit_code=0,
+        stdout_path=str(stdout),
+        stderr_path=None,
+        command_path=None,
+        output_bytes=18,
+        output_lines=1,
+        truncated=False,
+    )
+    app = create_app(url, scan.id, token="t", workspace=workspace)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as local:
+        detail = local.get(f"/api/scans/{scan.id}/executions/{execution.id}").json()
+    assert detail["adapter"] == "subfinder"
+    assert detail["command"] == ["subfinder", "-d", "example.com"]
+    assert detail["attempts"][0]["exit_code"] == 0
+    assert detail["attempts"][0]["stdout"] == "subfinder result\n"

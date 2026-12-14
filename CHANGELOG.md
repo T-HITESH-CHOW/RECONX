@@ -3,6 +3,33 @@
 All notable changes are recorded here. Format follows Keep a Changelog. The project is
 pre-1.0, so minor versions may change behaviour.
 
+## [Unreleased]
+
+Interface redesign. No release is tagged until the browser and TUI verification pass.
+
+### Changed
+
+- Replaced the 3D orbital renderer with a 2D SVG execution pipeline and a separate 2D
+  attack-surface graph. Removed Three.js and all WebGL assets.
+- Rebuilt the Textual interface around nine compact sections with fixed tool-name
+  columns, responsive layout and opaque backgrounds. Tested at 80x24 to 160x50.
+- Normal scan commands no longer need an internal id: `reconx report`, `reconx stop`,
+  `reconx dashboard` and the TUI restore the current scan.
+- `reconx history` shows target, status and dates; `--ids` keeps the old view.
+- Approvals list defaults to the current scan.
+
+### Added
+
+- Pipeline node details from real execution rows: command, timestamps, exit code,
+  attempts, errors and bounded stdout/stderr.
+- Scan comparison against the previous completed scan of the same target.
+- History view, responsive navigation and live status in the dashboard.
+
+### Removed
+
+- `graph3d.js`, the vendored Three.js build, the orbital physics and the WebGL fallback.
+- `docs/graph-3d.md`; replaced by `docs/pipeline.md`.
+
 ## [0.3.0] — 2026-12-13
 
 AI operator validation pass and orbital graph redesign.

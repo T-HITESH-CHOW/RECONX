@@ -105,6 +105,17 @@ The AI never receives a shell. It receives a size-capped JSON evidence document 
 | ASCII graph rendering | Works over SSH with no browser, no fake GUI |
 | Approvals in the database, not memory | A restart cannot lose a pending decision |
 
+## Interfaces
+
+The TUI and the browser dashboard are read-only projections of the same database. Both
+read scan summaries, workflow nodes, assets, findings, approvals, events and reports from
+`repositories.py`. Neither has its own workflow engine or mock data. The dashboard adds a
+token-guarded control API; the TUI writes the same status values and events.
+
+The execution pipeline is an SVG projection of `workflow_nodes`, `workflow_edges`,
+`executions` and `execution_attempts`. The attack surface is a separate SVG projection of
+`assets`, `relations`, `endpoints` and `findings`. They are never mixed.
+
 ## Rejected alternatives
 
 - **Docker-first deployment** (as in RedAmon): too heavy for a single-user CLI tool.
@@ -112,3 +123,5 @@ The AI never receives a shell. It receives a size-capped JSON evidence document 
 - **Raw `sqlite3` with inline schema** (as in Spyder): no migrations, hard to evolve.
 - **Prompt-only structured output** (as in ReconAI): unvalidated model output is a
   safety problem; schemas and allowlists are enforced in code.
+- **A WebGL or React build step for the interface**: the project has no bundler and must
+  run on integrated graphics. SVG plus ES modules keeps the frontend dependency-free.

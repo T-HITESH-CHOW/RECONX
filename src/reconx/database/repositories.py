@@ -101,6 +101,27 @@ def list_scans(url: str, limit: int = 50) -> list[Scan]:
         return list(session.scalars(select(Scan).order_by(Scan.created_at.desc()).limit(limit)))
 
 
+def current_scan(url: str) -> Scan | None:
+    """The scan an operator expects next: newest active, else newest overall.
+
+    Scan ids stay internal. Interfaces use this to restore context after a restart.
+    """
+    scans = list_scans(url, limit=100)
+    active = {"running", "paused", "awaiting_approval"}
+    for scan in scans:
+        if scan.status in active:
+            return scan
+    return scans[0] if scans else None
+
+
+def latest_completed_scan(url: str) -> Scan | None:
+    """The newest completed scan, used by report without an id."""
+    for scan in list_scans(url, limit=100):
+        if scan.status == "completed":
+            return scan
+    return None
+
+
 def set_scan_status(
     url: str,
     scan_id: str,
@@ -743,6 +764,11 @@ def scan_counts(url: str, scan_id: str) -> dict[str, int]:
                 or 0
             ),
         }
+
+
+def get_finding(url: str, finding_id: int) -> Finding | None:
+    with session_scope(url) as session:
+        return session.get(Finding, finding_id)
 
 
 def latest_event_time(url: str, scan_id: str) -> datetime | None:

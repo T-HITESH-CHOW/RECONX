@@ -29,9 +29,10 @@ log = get_logger(__name__)
 # Tool banners contain many numbers (Go compiler ranges, ports, build dates).
 # Read the number next to a version label first, then a v-prefixed token. A
 # bare number is the last resort, because it is the least trustworthy.
-_VERSION_LABEL_RE = re.compile(r"(?i)version[^\n]{0,40}?(\d+)\.(\d+)(?:\.(\d+))?")
-_VERSION_V_RE = re.compile(r"(?i)\bv(\d+)\.(\d+)(?:\.(\d+))?")
-_VERSION_ANY_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
+_PRERELEASE = r"(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?"
+_VERSION_LABEL_RE = re.compile(rf"(?i)version[^\n]{{0,40}}?(\d+\.\d+(?:\.\d+)?{_PRERELEASE})")
+_VERSION_V_RE = re.compile(rf"(?i)\bv(\d+\.\d+(?:\.\d+)?{_PRERELEASE})")
+_VERSION_ANY_RE = re.compile(rf"(\d+\.\d+(?:\.\d+)?{_PRERELEASE})")
 _EXTRA_BIN_DIRS = ("~/go/bin", "~/.local/bin", "/usr/local/bin")
 
 
@@ -68,6 +69,11 @@ class ToolInfo:
     major: int | None = None
     error: str | None = None
     requires_approval: bool = False
+    compatibility: str | None = None
+    latest_stable: str | None = None
+    minimum_supported: str | None = None
+    latest_verified: str | None = None
+    upgrade_hint: str | None = None
 
     @property
     def compatible(self) -> bool:

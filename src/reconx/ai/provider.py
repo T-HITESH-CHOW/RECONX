@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from dataclasses import replace
 from typing import Any
 
 from reconx.ai.config import AISettings
@@ -180,6 +181,67 @@ def _retryable(error: AIError) -> bool:
     return not any(marker in message for marker in _NO_RETRY_MARKERS)
 
 
+def ensure_free_selection(
+    settings: AISettings,
+    *,
+    entries: list[dict] | None = None,
+) -> dict:
+    """Refuse to start a scan analysis with a model that is not free now."""
+    from reconx.ai.models import FREE_ROUTER_ID, fetch_model_catalogue, model_by_id
+
+    if settings.model == FREE_ROUTER_ID:
+        return {"id": FREE_ROUTER_ID, "free": True, "router": True}
+    if entries is not None:
+        catalogue = entries
+    else:
+        try:
+            catalogue = fetch_model_catalogue(settings.base_url)
+        except Exception as exc:  # noqa: BLE001 - fail closed on unverified pricing
+            raise AIError(f"could not verify free pricing: {redact_text(str(exc))}") from exc
+    model = model_by_id(catalogue, settings.model)
+    if model is None:
+        raise AIError(
+            f"the configured model {settings.model} is not currently in the free eligible "
+            "catalogue. Run: reconx ai select"
+        )
+    if not model.free:
+        raise AIError(f"the configured model {settings.model} no longer has zero pricing")
+    return model.public_dict()
+
+
+def select_working_free_model(
+    settings: AISettings,
+    *,
+    failed_model: str,
+    entries: list[dict] | None = None,
+    client: OpenRouterClient | None = None,
+    limit: int = 3,
+) -> tuple[AISettings, dict] | None:
+    """Choose and validate a replacement free model after a failure.
+
+    Pricing is read again from the current catalogue. Only zero-priced models
+    are considered and each candidate must return a RECONX-compatible reply.
+    Returns None when no replacement works; the caller must not fall back to a
+    paid model.
+    """
+    from reconx.ai.models import fetch_model_catalogue, rank_free_models
+
+    current = entries if entries is not None else fetch_model_catalogue(settings.base_url)
+    candidates = [model for model in rank_free_models(current) if model.id != failed_model][
+        : max(1, limit)
+    ]
+    if not candidates:
+        return None
+    checker = client or OpenRouterClient(replace(settings, model=candidates[0].id))
+    for candidate in candidates:
+        try:
+            result = checker.validate_model(candidate.id, entries=current)
+        except AIError:
+            continue
+        return replace(settings, model=candidate.id, model_mode="auto"), result
+    return None
+
+
 class OpenRouterClient:
     def __init__(self, settings: AISettings, client: object | None = None) -> None:
         if not settings.api_key:
@@ -269,6 +331,107 @@ class OpenRouterClient:
             }
         )
         return result
+
+    def _catalogue(self) -> list[dict]:
+        from reconx.ai.models import fetch_model_catalogue
+
+        return fetch_model_catalogue(self.settings.base_url)
+
+    def validate_model(
+        self,
+        model_id: str,
+        *,
+        entries: list[dict] | None = None,
+    ) -> dict:
+        """Verify a model is free and can return a RECONX-compatible JSON reply.
+
+        This makes one tiny structured request. It never tries a paid model and
+        never retries indefinitely.
+        """
+        from reconx.ai.models import FREE_ROUTER_ID, model_by_id
+
+        is_router = model_id == FREE_ROUTER_ID
+        catalogue = entries if entries is not None else self._catalogue()
+        if not is_router:
+            eligible = model_by_id(catalogue, model_id)
+            if eligible is None:
+                raise AIError(f"model {model_id} is not in the current free eligible catalogue")
+            if not eligible.free:
+                raise AIError(f"model {model_id} no longer has zero prompt and completion pricing")
+        client = self._client()
+        request: dict[str, Any] = {
+            "model": model_id,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "Return one JSON object only. Do not use prose or code fences.",
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        'Return exactly this shape with empty values: {"summary":"compatible",'
+                        '"observations":[],"gaps":[],"tool_failures":[],"next_steps":[],'
+                        '"proposals":[]}'
+                    ),
+                },
+            ],
+            "temperature": 0,
+            "max_tokens": 120,
+            "response_format": {"type": "json_object"},
+        }
+        started = time.perf_counter()
+        try:
+            try:
+                response = client.chat.completions.create(**request)
+            except Exception as exc:  # noqa: BLE001
+                if not _json_mode_unsupported(exc):
+                    raise
+                request.pop("response_format", None)
+                response = client.chat.completions.create(**request)
+        except Exception as exc:  # noqa: BLE001
+            raise AIError(f"model validation failed: {_diagnostic(exc)}") from exc
+        content = ""
+        if getattr(response, "choices", None):
+            content = response.choices[0].message.content or ""
+        if not content.strip():
+            raise AIError("model validation returned an empty reply")
+        payload = extract_json(content)
+        try:
+            Analysis.model_validate(payload)
+        except Exception as exc:  # noqa: BLE001
+            raise AIError(
+                f"model did not return a RECONX-compatible analysis: {redact_text(str(exc))}"
+            ) from exc
+        return {
+            "ok": True,
+            "model": model_id,
+            "router": is_router,
+            "latency_ms": round((time.perf_counter() - started) * 1000),
+            "reply": redact_text(content)[:120],
+        }
+
+    def model_status(self, model_id: str, *, entries: list[dict] | None = None) -> dict:
+        """Return current free/eligibility data for one pinned model."""
+        from reconx.ai.models import FREE_ROUTER_ID, model_by_id
+
+        if model_id == FREE_ROUTER_ID:
+            return {
+                "id": model_id,
+                "eligible": True,
+                "free": True,
+                "router": True,
+                "availability": "router",
+            }
+        catalogue = entries if entries is not None else self._catalogue()
+        model = model_by_id(catalogue, model_id)
+        if model is None:
+            return {
+                "id": model_id,
+                "eligible": False,
+                "free": False,
+                "availability": "not in free eligible catalogue",
+            }
+        return {**model.public_dict(), "eligible": True, "free": True, "router": False}
 
     def analyze(self, system_prompt: str, user_prompt: str) -> tuple[Analysis, dict]:
         attempts = max(1, int(self.settings.max_attempts or 1))

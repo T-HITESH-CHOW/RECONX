@@ -64,74 +64,37 @@ def run_setup(
     settings: Settings,
     *,
     interactive: bool = True,
+    first_run: bool = False,
     env_path: Path | None = None,
     tools_config_path: Path | None = None,
 ) -> int:
     env_path = env_path or Path(".env")
     tools_config_path = tools_config_path or (project_root() / "config" / "tools.yaml")
-    console.rule("RECONX setup")
-    console.print(
-        "This wizard configures the AI provider (optional), detects security tools,\n"
-        "creates the workspace and prepares the database.\n"
-    )
+    if first_run:
+        from reconx.ai.onboarding import first_run_banner
+
+        first_run_banner()
+    else:
+        console.rule("RECONX setup")
+        console.print(
+            "This wizard configures the AI provider (optional), detects security tools,\n"
+            "creates the workspace and prepares the database.\n"
+        )
 
     # ---------------------------------------------------------------- AI setup
-    ai_choice = True
     if interactive:
-        ai_choice = typer.confirm("Enable the AI operator (OpenRouter)?", default=False)
+        from reconx.ai.onboarding import configure_ai
+
+        configure_ai(env_path, first_run=first_run)
     else:
-        ai_choice = load_ai_settings(env_path).enabled
-    ai_settings = load_ai_settings(env_path)
-
-    if ai_choice and interactive:
-        existing = ai_settings
-        if existing.api_key:
-            console.print(
-                f"An API key is already configured ({existing.public_dict()['api_key']})."
-            )
-            keep = typer.confirm("Keep the existing key?", default=True)
-        else:
-            keep = False
-        updates: dict[str, str] = {"AI_ENABLED": "true"}
-        if not keep:
-            key = typer.prompt("OpenRouter API key", hide_input=True)
-            if not key.strip():
-                console.print("[yellow]No key entered; AI stays disabled.[/yellow]")
-                updates["AI_ENABLED"] = "false"
-            else:
-                updates["OPENROUTER_API_KEY"] = key.strip()
-        model = typer.prompt(
-            "OpenRouter model id (for example vendor/model-name)",
-            default=existing.model or "",
+        existing_ai = load_ai_settings(env_path)
+        update_env_file(
+            {
+                "AI_ENABLED": "true" if existing_ai.enabled else "false",
+                "AI_SETUP_COMPLETED": "true",
+            },
+            env_path,
         )
-        if model.strip():
-            updates["OPENROUTER_MODEL"] = model.strip()
-        if env_path.exists():
-            overwrite = typer.confirm(f".env exists at {env_path}. Update it?", default=True)
-        else:
-            overwrite = True
-        if overwrite:
-            update_env_file(updates, env_path)
-            console.print(f"[green]Saved AI settings to {env_path}[/green]")
-        if updates.get("OPENROUTER_API_KEY") and interactive:
-            if typer.confirm("Test the OpenRouter connection now?", default=True):
-                from reconx.ai.provider import AIError, OpenRouterClient
-
-                try:
-                    result = OpenRouterClient(load_ai_settings(env_path)).test_connection()
-                    console.print(
-                        f"[green]Connected.[/green] model available: {result.get('model_available')}"
-                    )
-                except AIError as exc:
-                    console.print(f"[yellow]Connection test failed:[/yellow] {exc}")
-    elif not ai_choice:
-        if env_path.exists():
-            if interactive and typer.confirm(
-                "AI is disabled. Write AI_ENABLED=false to .env?", default=False
-            ):
-                update_env_file({"AI_ENABLED": "false"}, env_path)
-        else:
-            update_env_file({"AI_ENABLED": "false"}, env_path)
 
     # -------------------------------------------------------------- tool setup
     tools = detect_tools()

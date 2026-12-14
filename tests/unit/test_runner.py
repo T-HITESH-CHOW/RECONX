@@ -12,7 +12,7 @@ async def test_probe_detects_version(fake_bin):
     runner = Runner()
     info = await runner.probe(ToolSpec(name="subfinder", binaries=("subfinder",)))
     assert info.available
-    assert info.version == "4.0.0"
+    assert info.version == "9.0.0"
     assert info.error is None
 
 

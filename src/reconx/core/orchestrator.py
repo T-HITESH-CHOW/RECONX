@@ -19,7 +19,12 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from reconx.ai.config import AISettings, ai_dependencies_available, load_ai_settings
+from reconx.ai.config import (
+    AISettings,
+    ai_dependencies_available,
+    load_ai_settings,
+    update_env_file,
+)
 from reconx.ai.workflow import AIWorkflow
 from reconx.config.paths import project_root
 from reconx.config.settings import Settings
@@ -36,7 +41,7 @@ from reconx.core.events import Emitter, EventBus
 from reconx.core.runner import Runner
 from reconx.database import repositories as repo
 from reconx.processing.persist import persist_result
-from reconx.scope.models import Scope
+from reconx.scope.models import Scope, extract_host
 from reconx.tools.base import ParseResult, ToolContext
 from reconx.tools.registry import ADAPTERS, RECON_CHAIN, ToolRegistry, load_tool_settings
 from reconx.utils.logging import get_logger
@@ -210,7 +215,7 @@ class Orchestrator:
     @staticmethod
     def _is_ip_target(target: str) -> bool:
         try:
-            ipaddress.ip_address(target.split("/", 1)[0].strip("[]"))
+            ipaddress.ip_address(extract_host(target).strip("[]"))
         except ValueError:
             return False
         return True
@@ -255,6 +260,7 @@ class Orchestrator:
                 install_hint=self.registry.spec_for(name).install_hint,
             )
             return
+        self._warn_compatibility(name, info)
         if info.error:
             self._skip_node(node_id, name, info.error)
             self.emitter.emit(EventType.TOOL_SKIPPED, adapter=name, reason=info.error)
@@ -280,6 +286,23 @@ class Orchestrator:
             return
         await self._execute(adapter, ctx, node_id)
 
+    def _warn_compatibility(self, name: str, info) -> None:
+        """Make an untested or outdated version visible without blocking it."""
+        if info.compatibility not in {
+            "outdated",
+            "compatible_with_warning",
+            "version_detection_failed",
+        }:
+            return
+        version = f"v{info.version}" if info.version else "unknown version"
+        latest = f"; latest stable v{info.latest_stable}" if info.latest_stable else ""
+        action = f". {info.upgrade_hint}" if info.upgrade_hint else ""
+        self.emitter.emit(
+            EventType.TOOL_WARNING,
+            adapter=name,
+            warning=f"{version}{latest}: {info.compatibility.replace('_', ' ')}{action}",
+        )
+
     async def _run_assessment_tools(self, scan, scope: Scope) -> None:
         for name in ("ffuf", "nuclei"):
             if not self.registry.is_enabled(name):
@@ -300,6 +323,11 @@ class Orchestrator:
                 self._binary_names[name] = Path(info.binary).name
             if not info.available:
                 self._skip_node(node_id, name, "tool not installed")
+                continue
+            self._warn_compatibility(name, info)
+            if info.error:
+                self._skip_node(node_id, name, info.error)
+                self.emitter.emit(EventType.TOOL_SKIPPED, adapter=name, reason=info.error)
                 continue
             approval = self._tool_approval(name)
             if approval is None:
@@ -396,7 +424,9 @@ class Orchestrator:
         if name == "dnsx":
             candidates = subdomains or [host]
         elif name == "httpx":
-            candidates = subdomains or [input_target or host]
+            # An explicit URL keeps its scheme and port; a bare hostname is
+            # probed on both HTTP and HTTPS by httpx.
+            candidates = subdomains or [input_target or (target if "://" in target else host)]
         elif name == "waymore":
             candidates = [default_url]
         elif name in {"katana", "gowitness"}:
@@ -674,6 +704,22 @@ class Orchestrator:
             )
             return
 
+        from reconx.ai.provider import AIError, ensure_free_selection
+
+        try:
+            ensure_free_selection(self.ai_settings)
+        except AIError as exc:
+            if self.ai_settings.model_mode == "auto":
+                self._fallback_ai_model(str(exc))
+            try:
+                ensure_free_selection(self.ai_settings)
+            except AIError as final_exc:
+                self._fail_node(node_id, label, redact_text(str(final_exc)))
+                self.emitter.emit(
+                    EventType.TOOL_WARNING, adapter="ai", warning=redact_text(str(final_exc))
+                )
+                return
+
         repo.upsert_workflow_node(
             self.database_url,
             self.scan_id,
@@ -693,6 +739,12 @@ class Orchestrator:
             analysis, usage, error = workflow.run(self.scan_id)
         except Exception as exc:  # noqa: BLE001
             analysis, usage, error = None, {}, redact_text(str(exc))
+
+        if error and self.ai_settings.model_mode == "auto":
+            fallback = self._fallback_ai_model(error or "")
+            if fallback is not None:
+                workflow = AIWorkflow(self.ai_settings, self.database_url)
+                analysis, usage, error = workflow.run(self.scan_id)
 
         if error or analysis is None:
             repo.set_workflow_status(self.database_url, node_id, "failed")
@@ -794,6 +846,49 @@ class Orchestrator:
                 EventType.APPROVAL_REQUIRED, approval_id=approval.id, tool=proposal.tool
             )
 
+    def _fallback_ai_model(self, error: str):
+        """Switch automatic mode to another validated free model after failure."""
+        from reconx.ai.provider import select_working_free_model
+
+        lowered = error.lower()
+        if any(
+            marker in lowered
+            for marker in ("api key", "unauthorized", "network", "timeout", "context")
+        ):
+            return None
+        old_model = self.ai_settings.model
+        try:
+            selected = select_working_free_model(
+                self.ai_settings,
+                failed_model=old_model,
+            )
+        except Exception as exc:  # noqa: BLE001 - fallback is best effort
+            log.warning("AI free-model fallback failed: %s", redact_text(str(exc)))
+            return None
+        if selected is None:
+            return None
+        new_settings, validation = selected
+        self.ai_settings = new_settings
+        try:
+            update_env_file(
+                {
+                    "OPENROUTER_MODEL": new_settings.model,
+                    "AI_MODEL_MODE": "auto",
+                }
+            )
+        except OSError as exc:
+            log.warning("could not save the fallback model: %s", redact_text(str(exc)))
+        self.emitter.emit(
+            EventType.TOOL_WARNING,
+            adapter="ai",
+            warning=(
+                f"AI model {old_model} failed. Switched to validated free model "
+                f"{new_settings.model} after rechecking zero pricing. "
+                f"Validation: {validation.get('latency_ms', '?')} ms."
+            ),
+        )
+        return new_settings
+
     async def _run_approved_proposals(self, scope: Scope) -> int:
         executed = 0
         for approval in repo.list_approvals(self.database_url, self.scan_id):
@@ -823,6 +918,7 @@ class Orchestrator:
             info = await self.registry.probe(tool)
             if info.binary:
                 self._binary_names[tool] = Path(info.binary).name
+            self._warn_compatibility(tool, info)
             if not info.available or info.error:
                 self.emitter.emit(
                     EventType.TOOL_SKIPPED,

@@ -11,14 +11,15 @@ All commands run as `python run.py <command>` or, after `pip install -e .`, as
 | `history` | Recent scans by target and date, newest first. `--limit N`, `--ids` for internal ids. |
 | `report [scan-id]` | Write reports, default the latest completed scan. `--format md\|html\|json\|both\|all`. |
 | `stop [scan-id]` | Stop the current scan. If several are active it asks by target and date. `--all` stops every active scan. |
-| `setup` | First-run wizard: optional AI setup, tool detection, binary paths, workspace, migrations. `--non-interactive` uses current settings. |
-| `doctor` | Environment, package, workspace, database, tool, AI and TUI checks. |
+| `setup` | Setup wizard: optional AI setup (free model discovery), tool detection, binary paths, workspace, migrations. `--non-interactive` uses current settings. |
+| `doctor` | Environment, package, workspace, database, browser, tool compatibility, AI and TUI checks. Shows installed and latest stable versions with upgrade hints. |
 | `demo` | Offline demonstration with fixture tools. `--workspace DIR` keeps the files. |
 | `tui` | Open the terminal interface. |
 | `dashboard` | Local browser dashboard, current scan by default. `--scan ID`, `--port N`, `--no-browser`. |
 
-`python run.py` with no arguments opens the terminal interface when a TTY is attached.
-With no TTY it prints the help. It never starts a scan by itself.
+`python run.py` with no arguments opens the first-run wizard when setup is incomplete,
+then opens the terminal interface. Later launches go straight to the TUI. With no TTY it
+prints the help. It never starts a scan by itself.
 
 ## The primary workflow
 
@@ -116,12 +117,17 @@ names every stage that did not complete.
 ## Tools and AI
 
 ```bash
-reconx tools list        # known tools, version, path, enabled state
-reconx tools check       # availability plus install guidance
+reconx tools list        # known tools, version, latest stable, path, compatibility, enabled state
+reconx tools check       # installed/latest versions, compatibility and install guidance
 
-reconx ai status         # configuration; key shown only as set or not set
-reconx ai test           # verifies the key, the model and the zero price
+reconx ai status         # mode, model and key state; the key is only shown as set or not set
+reconx ai models         # live eligible free models, prices, capabilities and ranking
+reconx ai refresh        # re-read the catalogue without changing the model
+reconx ai select         # automatic, manual or router selection; test before saving
+reconx ai mode auto|manual|router
+reconx ai test [--model ID]  # pricing, availability, auth and structured JSON
 reconx ai analyze <id>   # one real analysis of stored evidence; executes nothing
+reconx ai setup          # re-run the AI part of the wizard
 reconx ai enable
 reconx ai disable
 ```

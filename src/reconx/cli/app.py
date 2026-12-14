@@ -111,7 +111,7 @@ def _open_dashboard(settings: Settings, scan_id: str, no_browser: bool) -> None:
 # ------------------------------------------------------------------ root command
 
 
-@app.callback()
+@app.callback(invoke_without_command=True, no_args_is_help=False)
 def root(
     ctx: typer.Context,
     version: bool = typer.Option(False, "--version", "-V", help="Show the version and exit."),
@@ -127,6 +127,15 @@ def root(
         if not sys.stdin.isatty():
             console.print(ctx.get_help())
             raise typer.Exit()
+        from reconx.ai.onboarding import first_run_needed
+
+        if first_run_needed(settings):
+            from reconx.cli.setup_wizard import run_setup
+
+            code = run_setup(settings, first_run=True)
+            if code != 0:
+                raise typer.Exit(code)
+            settings = _settings(config)
         _launch_tui(settings)
 
 
@@ -468,21 +477,19 @@ def db_status(config: str = typer.Option(None, "--config")) -> None:
 def tools_list(config: str = typer.Option(None, "--config")) -> None:
     """List known tools, their status and enabled state."""
     from reconx.core.runner import Runner
-    from reconx.tools.registry import SPECS, load_tool_settings
+    from reconx.tools.registry import ToolRegistry, load_tool_settings
 
     _settings(config)
     settings_map = load_tool_settings(project_root() / "config" / "tools.yaml")
-    runner = Runner()
-
-    async def probe_all():
-        return {name: await runner.probe(spec) for name, spec in SPECS.items()}
-
-    infos = asyncio.run(probe_all())
+    registry = ToolRegistry(Runner(), settings_map)
+    infos = asyncio.run(registry.probe_all())
     table = Table(title="Tools", pad_edge=False)
     table.add_column("Tool", no_wrap=True)
     table.add_column("Enabled")
     table.add_column("Installed")
     table.add_column("Version")
+    table.add_column("Latest")
+    table.add_column("Compatibility")
     table.add_column("Path")
     table.add_column("Approval")
     for name, info in infos.items():
@@ -492,6 +499,8 @@ def tools_list(config: str = typer.Option(None, "--config")) -> None:
             "yes" if enabled else "no",
             "yes" if info.available and not info.error else "no",
             info.version or "-",
+            info.latest_stable or "-",
+            (info.compatibility or "-").replace("_", " "),
             info.binary or (info.error or "-"),
             "required" if info.requires_approval else "-",
         )
@@ -502,39 +511,164 @@ def tools_list(config: str = typer.Option(None, "--config")) -> None:
 def tools_check(config: str = typer.Option(None, "--config")) -> None:
     """Check tool availability and print install guidance."""
     from reconx.core.runner import Runner
-    from reconx.tools.registry import SPECS
+    from reconx.tools.registry import ToolRegistry
 
-    runner = Runner()
-
-    async def probe_all():
-        return {name: await runner.probe(spec) for name, spec in SPECS.items()}
-
-    infos = asyncio.run(probe_all())
-    missing = 0
+    registry = ToolRegistry(Runner())
+    infos = asyncio.run(registry.probe_all())
+    unusable = 0
+    warnings = 0
     for name, info in infos.items():
-        if info.available and not info.error:
-            console.print(f"[green]ok[/green]      {name} {info.version} ({info.binary})")
-        else:
-            missing += 1
-            spec = SPECS[name]
-            console.print(f"[yellow]missing[/yellow] {name}: {info.error}")
+        compatibility = info.compatibility or "unknown"
+        if compatibility == "compatible":
+            console.print(
+                f"[green]ok[/green]        {name} {info.version} "
+                f"(latest stable {info.latest_stable})"
+            )
+            continue
+        spec = registry.spec_for(name)
+        warnings += 1
+        if compatibility == "unsupported" or not info.available:
+            unusable += 1
+        colour = "red" if compatibility == "unsupported" else "yellow"
+        console.print(
+            f"[{colour}]{compatibility}[/{colour}] {name} "
+            f"{info.version or 'unknown version'}; latest stable {info.latest_stable or '?'}"
+        )
+        if info.error:
+            console.print(f"          {info.error}")
+        if info.upgrade_hint:
+            console.print(f"          {info.upgrade_hint}")
+        if not info.available or compatibility == "unsupported":
             console.print(f"          {spec.install_hint}")
             console.print(f"          {spec.install_url}")
-    if missing:
-        console.print(f"\n{missing} tool(s) are not usable. Core RECONX still runs.")
+    if unusable:
+        console.print(f"\n{unusable} tool(s) are not usable. Core RECONX still runs.")
+        raise typer.Exit(1)
+    if warnings:
+        console.print(f"\nAll installed tools are usable; {warnings} warning(s).")
     else:
-        console.print("\nAll tools are available.")
+        console.print("\nAll installed tools are compatible.")
 
 
 # ---------------------------------------------------------------------------- ai
 
 
+@ai_app.command("setup")
+def ai_setup() -> None:
+    """Configure AI, or change the free model selection."""
+    from reconx.ai.onboarding import run_ai_selection
+
+    if not run_ai_selection():
+        raise typer.Exit(1)
+
+
+@ai_app.command("models")
+def ai_models(
+    limit: int = typer.Option(20, "--limit", min=1, max=100),
+) -> list:
+    """Discover and rank eligible free models from the live catalogue."""
+    from reconx.ai.models import (
+        FREE_ROUTER_ID,
+        FREE_ROUTER_NOTE,
+        ModelDiscoveryError,
+        fetch_model_catalogue,
+        rank_free_models,
+    )
+
+    try:
+        models = rank_free_models(fetch_model_catalogue())
+    except ModelDiscoveryError as exc:
+        console.print(f"[red]FAIL[/red] {exc}")
+        raise typer.Exit(1) from exc
+    table = Table(title="Eligible free models", pad_edge=False)
+    table.add_column("#", no_wrap=True)
+    table.add_column("Model")
+    table.add_column("Provider", no_wrap=True)
+    table.add_column("Model ID")
+    table.add_column("Context")
+    table.add_column("Capabilities")
+    table.add_column("Status")
+    table.add_column("Score")
+    for index, model in enumerate(models[:limit], 1):
+        table.add_row(
+            str(index),
+            model.name,
+            model.provider,
+            model.id,
+            f"{model.context_length:,}" if model.context_length else "?",
+            ", ".join(model.capabilities),
+            model.availability,
+            f"{model.score:.1f}",
+        )
+    console.print(table)
+    console.print("All rows have zero prompt and completion pricing.")
+    console.print(f"\nRouter option: {FREE_ROUTER_ID} — {FREE_ROUTER_NOTE}")
+    return models
+
+
+@ai_app.command("refresh")
+def ai_refresh() -> None:
+    """Refresh the free model catalogue and revalidate the saved model."""
+    from reconx.ai.models import FREE_ROUTER_ID
+
+    models = ai_models(limit=20)
+    settings = load_ai_settings()
+    if settings.model == FREE_ROUTER_ID:
+        console.print(f"Saved model: {FREE_ROUTER_ID} (router).")
+        return
+    current = next((model for model in models if model.id == settings.model), None)
+    if current is None:
+        console.print(
+            f"[yellow]Saved model {settings.model} is not in the current eligible free "
+            "catalogue. Run: reconx ai select[/yellow]"
+        )
+        return
+    console.print(
+        f"[green]Saved model still eligible:[/green] {current.id} · "
+        f"zero price · score {current.score:.1f}"
+    )
+
+
+@ai_app.command("select")
+def ai_select() -> None:
+    """Manually select or re-test a free model."""
+    from reconx.ai.onboarding import run_ai_selection
+
+    if not run_ai_selection():
+        raise typer.Exit(1)
+
+
+@ai_app.command("mode")
+def ai_mode(mode: str = typer.Argument(..., help="auto, manual or router")) -> None:
+    """Switch model selection mode. Never switches to a paid model."""
+    from reconx.ai.models import FREE_ROUTER_ID
+
+    mode = mode.strip().lower()
+    if mode not in {"auto", "manual", "router"}:
+        console.print("[red]mode must be auto, manual or router[/red]")
+        raise typer.Exit(2)
+    settings = load_ai_settings()
+    updates = {"AI_MODEL_MODE": mode}
+    if mode == "router":
+        updates["OPENROUTER_MODEL"] = FREE_ROUTER_ID
+    update_env_file(updates)
+    console.print(f"AI selection mode: {mode}")
+    if mode == "router":
+        console.print("OpenRouter chooses the model per request; the model can vary.")
+    else:
+        console.print(f"Pinned model: {settings.model}")
+
+
 @ai_app.command("test")
-def ai_test() -> None:
+def ai_test(
+    model: str = typer.Option(None, "--model", help="Test this model instead of the saved one."),
+) -> None:
     """Test the OpenRouter connection with the configured key."""
     from reconx.ai.provider import AIError, OpenRouterClient
 
     settings = load_ai_settings()
+    if model:
+        settings.model = model.strip()
     console.print(f"AI enabled: {settings.enabled}")
     console.print(f"model:      {settings.model or '(not set)'}")
     console.print(f"key:        {'set (not shown)' if settings.api_key else '(not set)'}")
@@ -580,6 +714,14 @@ def ai_test() -> None:
     console.print(
         f"[green]Connected.[/green] key accepted · model available · free{detail} · "
         f"{result.get('latency_ms', '?')} ms · reply {result.get('reply', '')!r}"
+    )
+    try:
+        validation = OpenRouterClient(settings).validate_model(settings.model)
+    except AIError as exc:
+        console.print(f"[red]FAIL[/red] structured response check: {exc}")
+        raise typer.Exit(1) from exc
+    console.print(
+        f"[green]Structured response accepted[/green] · {validation.get('latency_ms', '?')} ms"
     )
 
 

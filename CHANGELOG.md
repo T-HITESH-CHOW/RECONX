@@ -5,8 +5,38 @@ pre-1.0, so minor versions may change behaviour.
 
 ## [Unreleased]
 
-Interface redesign and real OpenRouter hardening. No release is tagged until a live AI
-analysis and the browser verification pass.
+Interface redesign, OpenRouter hardening and version-aware tool compatibility. No release
+is tagged until a live AI analysis and the browser verification pass.
+
+### Tool compatibility
+
+- Added a central compatibility registry with latest stable, minimum supported, latest
+  verified, tested versions, capabilities, flags and output format for all eight tools.
+- `reconx doctor` and `reconx tools check` now show installed and latest stable versions,
+  compatibility status and upgrade guidance. Unsupported versions are not executed.
+- Added statuses for compatible, compatible with warning, outdated, unsupported, missing
+  and version detection failed.
+- Verified the latest stable tools against a local lab, captured real JSON/JSONL fixtures
+  and fixed gowitness 3.2.2 `file_name` parsing. waymore 8.9 version detection and live
+  archive execution remain unverified.
+
+### First-run and free model selection
+
+- Added a first-run wizard on `reconx`: welcome, enable/skip AI, masked OpenRouter key,
+  free-model selection, tool detection, workspace and database. `AI_SETUP_COMPLETED`
+  suppresses it on later launches; an existing valid configuration or database is not
+  overwritten.
+- Added live free-model discovery from `GET https://openrouter.ai/api/v1/models`. A model
+  needs zero prompt and completion prices, text input/output and structured JSON support;
+  embedding, reranking, image, audio, music, video and router entries are excluded. The
+  `:free` suffix is not trusted.
+- Added transparent ranking and automatic, manual or `openrouter/free` router selection,
+  with model details, a test before saving and zero-price revalidation.
+- Automatic mode validates up to three ranked free models. Before each scan analysis and
+  before a switch, pricing is checked again. A free replacement can be saved with a
+  warning; a request is never moved mid-flight and there is no paid fallback.
+- Added `reconx ai setup|models|refresh|select|mode|test|status` controls. Keys use an OS
+  keyring when available and otherwise `.env` mode `0600`.
 
 ### AI operator
 

@@ -20,6 +20,34 @@ surface; it does not use WebGL. Live OpenRouter completion is **not verified** i
 environment because no API key was available. See
 [Testing and verification](#testing-and-verification).
 
+## First run
+
+The first `reconx` launch opens a short setup wizard:
+
+```text
+WELCOME TO RECONX
+Before we begin, let's configure your environment.
+
+Would you like to enable AI-powered analysis?
+  1. Yes, enable AI.
+  2. No, continue without AI.
+```
+
+**With AI:** enter your OpenRouter key at a masked prompt, then choose **automatic**
+selection (recommended), a **manual** free model, or the `openrouter/free` router. RECONX
+reads the live OpenRouter catalogue, keeps only models with zero prompt and completion
+prices and the required text and structured JSON support, ranks them, and can test the
+chosen model before it saves it. Get a key at <https://openrouter.ai/keys>.
+
+**Without AI:** choose `2`. No key is needed. Reconnaissance, scanners, reports, the TUI
+and the dashboard keep working, and AI is shown as disabled.
+
+The wizard writes `AI_SETUP_COMPLETED=true` and does not ask again. An existing valid
+configuration is kept as-is. Run `reconx setup` to change it later, or use the AI commands
+below to refresh the catalogue, test, or switch model. If the keyring is unavailable, the
+key goes into the project `.env` with mode `0600`; that file is excluded from Git and is
+never written to SQLite or a report.
+
 ## Why RECONX
 
 Most recon setups are a folder of scripts, a loose target list and a spreadsheet. RECONX
@@ -138,47 +166,87 @@ The AI operator is optional and off by default. Core reconnaissance works withou
 | Follow-up pass after approved operations | Implemented; one bounded pass per scan |
 | Dashboard AI panel and `reconx ai analyze` | Implemented |
 | Real analysis with an OpenRouter key | **Not verified:** no OpenRouter API key was available in the validation environment |
-| Default model availability | Confirmed in the public catalogue on 14 Dec 2026: listed, zero price, 1,000,000 token context. Access with a key is not confirmed. |
+| Free model discovery and ranking | Implemented; live catalogue checked on 14 Dec 2026; zero-price, text, chat and structured-output filters |
+
+### Free model discovery and selection
+
+RECONX reads `GET https://openrouter.ai/api/v1/models` and does not trust the `:free`
+suffix. A model enters the menu only when:
+
+- its prompt and completion prices are exactly zero;
+- its input and output modalities include text;
+- it accepts structured JSON output (`response_format` or `structured_outputs`);
+- it is not an embedding, reranking, image, audio, music or video model;
+- it is not the `openrouter/free` router (that is offered separately).
+
+Eligible models are ranked with visible weights: reasoning 30, tools 15, structured output
+15 (20 with both structured parameters), context up to 20, provider reliability 10,
+cybersecurity wording 5, and latency 0 because the catalogue has no reliable latency
+field. Parameter count is not part of the score.
+
+The wizard offers **automatic** selection (try up to three ranked free models until one
+passes a real structured validation), **manual** selection (name, provider, id, context,
+capabilities, zero price and availability, with an optional test), or **skip**.
+`openrouter/free` is a separate routing choice: OpenRouter chooses a model per request,
+so the actual model can vary and scan analysis is not reproducible. A pinned model is
+preferred.
+
+Automatic mode stores `AI_MODEL_MODE=auto`. If the selected model becomes unavailable or
+a scan starts with a paid or unknown-price model, RECONX rechecks the free catalogue,
+validates a replacement and tells you before switching. It never switches in the middle
+of a request and never falls back to a paid model. Every scan checks the configured
+model's current price before any analysis; if it cannot verify zero pricing, the AI step
+stops with a warning and the rest of the scan continues.
 
 **Configuration**
 
-Copy the example file:
+Use `reconx` or `reconx setup` for the guided path, or copy the example file:
 
 ```bash
 cp .env.example .env
 ```
 
-Then set these values in `.env` (the example file has them commented out):
-
 ```ini
 AI_ENABLED=true
+AI_SETUP_COMPLETED=true
+AI_MODEL_MODE=auto
 OPENROUTER_API_KEY=your-key-here
-OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+OPENROUTER_MODEL=<a currently free model id>
 ```
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AI_ENABLED` | `false` | Turn the operator on |
+| `AI_MODEL_MODE` | `manual` | `auto`, `manual` or `router` |
+| `AI_SETUP_COMPLETED` | `false` | Suppresses the first-run wizard |
 | `OPENROUTER_API_KEY` | empty | Your key; never logged, stored in the database or printed |
-| `OPENROUTER_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b:free` | Model id |
+| `OPENROUTER_API_KEY_REF` | empty | OS keyring reference; used instead of the plain key when available |
+| `OPENROUTER_MODEL` | built-in fallback id | Pinned model id or `openrouter/free`; the wizard and `ai select` write a current id |
 | `AI_TIMEOUT` | `60` | Request timeout in seconds |
 | `AI_MAX_TOKENS` | `4096` | Reply token cap |
 | `AI_MAX_ATTEMPTS` | `2` | Attempts, including one repair round |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | API base URL |
 
 RECONX uses **free models only**. `reconx ai test` checks the public model list, requires a
-zero price for the configured model and sends one small real completion. A paid model or
-an unknown price fails the check. There is no automatic paid fallback and no automatic
-model change. If the model is missing, the command lists current free alternatives. The
-default free model was listed with zero price on 14 Dec 2026; access with your own key is
-not guaranteed.
+zero prompt and completion price and sends one small structured completion. A paid model
+or an unknown price fails. If the model is missing, the command lists current free
+alternatives. Model availability changes: a model that was free yesterday can become paid
+or disappear, so RECONX revalidates instead of assuming. The built-in fallback id is for
+missing configuration only; run `reconx ai select` or use automatic mode to choose a model
+that is currently free.
 
 ```bash
-reconx ai status
-reconx ai test                      # exits 1 for a rejected key, unknown model or paid model; 2 without a key
+reconx ai status                    # current mode, model and key state (never the key)
+reconx ai models [--limit N]        # live eligible free models and the ranking
+reconx ai refresh                   # re-read the catalogue (no model change)
+reconx ai select [--auto|--manual|--router]
+reconx ai mode auto|manual|router
+reconx ai test [--model ID]         # pricing, availability, auth and structured JSON; exits 1 on failure, 2 without a key
 reconx ai analyze <scan-id>         # one real analysis; executes nothing
+reconx ai setup                     # re-run the AI part of the wizard
 reconx ai enable
 reconx ai disable
+reconx setup                        # full setup, including AI and tools
 ```
 
 **Safety boundary**
@@ -198,16 +266,24 @@ reconx ai disable
 
 ## Supported tools and integration status
 
-| Tool | Purpose | Approval | Integration state |
-| --- | --- | --- | --- |
-| [subfinder](https://github.com/projectdiscovery/subfinder) | passive subdomains | no | Adapter and parser tested; real 2.17.0 run |
-| [dnsx](https://github.com/projectdiscovery/dnsx) | DNS records | no | Adapter and parser tested; real 1.3.1 run |
-| [httpx](https://github.com/projectdiscovery/httpx) | live HTTP services | no | Adapter and parser tested; real 1.13.1 run |
-| [waymore](https://github.com/xnl-h4ck3r/waymore) | historical URLs | no | Adapter and parser tested with fixture binary; not installed here |
-| [katana](https://github.com/projectdiscovery/katana) | crawling | no | Adapter and parser tested; real 1.9.0 run |
-| [gowitness](https://github.com/sensepost/gowitness) | screenshots | no | Adapter tested; needs Chrome/Chromium; screenshot run not performed here |
-| [ffuf](https://github.com/ffuf/ffuf) | content discovery | **yes** | Adapter tested; real 2.3.0 run against a local lab |
-| [nuclei](https://github.com/projectdiscovery/nuclei) | template checks | **yes** | v3 parser and version detection tested; no template run here |
+Latest stable versions were checked on 2026-12-14. The full matrix, policy and evidence
+are in [docs/compatibility.md](docs/compatibility.md).
+
+| Tool | Purpose | Approval | Installed / latest stable | Status |
+| --- | --- | --- | --- | --- |
+| [subfinder](https://github.com/projectdiscovery/subfinder) | passive subdomains | no | 2.17.0 / 2.17.0 | Compatible, live run |
+| [dnsx](https://github.com/projectdiscovery/dnsx) | DNS records | no | 1.3.1 / 1.3.1 | Compatible, live run |
+| [httpx](https://github.com/projectdiscovery/httpx) | live HTTP services | no | 1.13.1 / 1.13.1 | Compatible, live run |
+| [waymore](https://github.com/xnl-h4ck3r/waymore) | historical URLs | no | 8.9 package / 8.9 | Version detection failed; archive run not verified |
+| [katana](https://github.com/projectdiscovery/katana) | crawling | no | 1.9.0 / 1.9.0 | Compatible, live run |
+| [gowitness](https://github.com/sensepost/gowitness) | screenshots | no | 3.2.2 / 3.2.2 | Compatible, live screenshot |
+| [ffuf](https://github.com/ffuf/ffuf) | content discovery | **yes** | 2.3.0 / 2.3.0 | Compatible, local-lab run |
+| [nuclei](https://github.com/projectdiscovery/nuclei) | template checks | **yes** | 3.11.1 / 3.11.1 | Compatible, local template run |
+
+Older versions inside the documented minimum range are reported as outdated, not as
+verified. Versions below the minimum are not executed. `reconx doctor` and
+`reconx tools check` show the installed version, latest stable version, compatibility
+status and upgrade hint. A scan never upgrades a tool.
 
 Starting with v3.11, custom `javascript:` nuclei templates must be signed or they are
 skipped. `ffuf` needs a wordlist in `config/tools.yaml`; without one the stage is skipped
@@ -249,8 +325,10 @@ More detail: [docs/architecture.md](docs/architecture.md).
 
 - Linux (Kali or Debian/Ubuntu recommended). macOS works. Native Windows is untested;
   WSL2 is the safer option.
-- Python 3.12 or newer.
+- Python 3.12 or newer. The verified runtime is Python 3.14.10.
 - External tools are optional. RECONX starts without them and records what is missing.
+- Run `reconx doctor` after installation to see installed, latest stable and compatibility
+  status for every tool.
 
 ### Kali Linux
 
@@ -545,10 +623,12 @@ Local environment: Kali GNU/Linux Rolling, Python 3.14.10 in `.venv`.
 
 | Check | Result |
 | --- | --- |
-| `pytest` | **230 passed**, 0 failed |
+| `pytest` | **259 passed**, 0 failed, 1 skipped (opt-in live tool test) |
 | `ruff check .` | clean |
-| `ruff format --check .` | clean, 115 files |
-| `python tools/ci_security.py` | clean, 143 files |
+| `ruff format --check .` | clean, 120 files |
+| `python tools/ci_security.py` | clean, 155 files |
+| Tool compatibility | latest stable 2.17.0/1.3.1/1.13.1/1.9.0/3.2.2/2.3.0/3.11.1 verified; waymore 8.9 detection failed |
+| Live local lab | httpx, katana and gowitness completed; endpoints and screenshot persisted |
 | CI workflow | GitHub Actions: security + tests on Python 3.12, 3.13 and 3.14 |
 | TUI layout | 80×24, 100×30, 120×40 and 160×50 in the Textual test harness |
 | Dashboard in Chromium | all views loaded; 0 console errors |
@@ -577,16 +657,17 @@ Test evidence:
   was written.
 - Dashboard API, snapshot, static assets and the graph contract are covered in
   `tests/integration/test_dashboard_api.py`.
-- Real tool runs: subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1, katana 1.9.0, ffuf 2.3.0
-  against a local lab; gowitness 3.2.2 version probe only (no screenshot run); nuclei 3.11.1
-  version probe only; waymore not installed.
+- Real tool runs: subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1, katana 1.9.0, ffuf 2.3.0,
+  gowitness 3.2.2 (real screenshot) and nuclei 3.11.1 (custom local template). waymore
+  8.9 is installed; its live archive run timed out at a provider rate limit and its
+  `--version` prints nothing. Details are in [docs/compatibility.md](docs/compatibility.md).
 - 14 Dec local lab: `reconx scan http://127.0.0.1:9101 --allow-private --yes
   --no-browser` completed with 3 assets, 2 endpoints, 4 executions, 31 events, 0 findings
   and three reports. The new dashboard showed the same rows and 0 console errors.
 
 **Not verified:** a live OpenRouter analysis with a valid key (no OpenRouter API key was
-available in the validation environment), nuclei template execution,
-gowitness screenshots, a real waymore run, Burp/Caido against live servers, Windows and
+available in the validation environment), a completed waymore archive run, Python 3.15.3,
+Chromium 159, Go 1.27.5, Burp/Caido against live servers, Windows and
 macOS, and PostgreSQL migrations. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Known limitations

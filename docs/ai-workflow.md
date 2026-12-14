@@ -6,28 +6,48 @@ without the AI dependencies installed.
 ## Provider
 
 - OpenRouter, base URL `https://openrouter.ai/api/v1`
-- Your own key: `OPENROUTER_API_KEY`
-- Model: `OPENROUTER_MODEL`, default `nvidia/nemotron-3-ultra-550b-a55b:free`
-- Free models only. `reconx ai test` fails when the model is missing, paid or of unknown
-  price
+- Your own key: `OPENROUTER_API_KEY`, or a keyring reference in `OPENROUTER_API_KEY_REF`
+- Model: `OPENROUTER_MODEL`, with `AI_MODEL_MODE=auto|manual|router`
+- Free models only, discovered from the live catalogue. `reconx ai test` fails when the
+  model is missing, paid or of unknown price
 - No RECONX account, no hardcoded key and no automatic paid fallback
 - `AI_TIMEOUT`, `AI_MAX_TOKENS` and `AI_MAX_ATTEMPTS` are configurable
 
-On 14 Dec 2026 the default model was present in the public OpenRouter model list with a
-prompt and completion price of zero and a context length of 1,000,000 tokens. This checks
-the public catalogue only. It does not prove that a key can use the model.
+## Free model discovery
+
+`GET https://openrouter.ai/api/v1/models` is the source. A model is eligible only if its
+prompt and completion prices are exactly zero, its input and output modalities include
+text, it accepts structured JSON output (`response_format` or `structured_outputs`) and it
+is not an embedding, reranking, image, audio, music or video model. `:free` in the id is
+not enough. The `openrouter/free` router is excluded from the pinned list and offered as a
+separate routing choice.
+
+The score is transparent: reasoning 30, tools 15, structured output 15 (20 with both
+structured parameters), context up to 20, provider reliability 10, cybersecurity wording
+5 and latency 0 because the catalogue has no reliable latency field. Parameter count is
+not used.
+
+Automatic mode validates up to three ranked free models with a real structured request
+and saves the first working one. Before every scan analysis, and before a model switch,
+RECONX re-fetches the catalogue and verifies zero pricing. If the model is paid, missing
+or the catalogue cannot be fetched, the AI node is marked failed with a warning and the
+rest of the scan continues. If automatic mode finds a validated free replacement, it
+saves the new model and emits a warning. A request that already started is never moved to
+a different model. A manual model is never switched automatically.
 
 `reconx ai test`:
 
 1. Reads the model list and checks that the configured id is present.
-2. Checks the listed price. A paid model fails. No paid model is selected.
-3. Sends a small real completion. The model list is public, so only the completion proves
-   that the key is valid and that the key can use this model.
+2. Checks the listed prompt and completion prices. A paid model fails. No paid model is
+   selected.
+3. Sends a small structured completion. The model list is public, so only the completion
+   proves that the key is valid and that the key can use this model.
 4. Prints only `set` or `not set` for the key. The key is not stored in the database or
    written to a report.
 
-If the model is missing, the command prints up to eight free models from the current
-catalogue. It does not change `OPENROUTER_MODEL`.
+If the model is missing, the command prints free alternatives from the current catalogue.
+It does not change `OPENROUTER_MODEL`. Use `reconx ai models`, `reconx ai refresh`,
+`reconx ai select` and `reconx ai mode` to inspect and change the selection.
 
 `reconx ai analyze <scan-id>` runs one real analysis against stored evidence. It executes
 nothing and writes no approvals. Use it to inspect the model output without a scan.
@@ -208,12 +228,18 @@ No `OPENROUTER_API_KEY` is present in this environment. `.env` contains only
 - Missing key: `reconx ai test` exits 2 with a clear message.
 - Invalid key: a real request with a dummy invalid key reached OpenRouter and the client
   reported `the API key was rejected` without printing the key.
-- Public catalogue: the configured model is listed with zero price on 14 Dec 2026.
+- Public catalogue: the live endpoint returned eligible zero-price text models on
+  14 Dec 2026 through `reconx ai models`; image, music, audio, video and embedding entries
+  were excluded.
+- First launch: a real pseudo-terminal run of `reconx` showed the welcome, accepted `2`
+  (no AI), wrote `AI_ENABLED=false` and `AI_SETUP_COMPLETED=true` with mode `0600`, and
+  opened the TUI. A second launch skipped the wizard and opened the TUI directly.
 - Local scan with `AI_ENABLED=true` and no key: scan completed, the AI node was marked
   `skipped` with the missing-key warning, and no analysis, proposal or approval was
   written.
-- Authentication, completion, rate-limit, timeout, malformed JSON, schema, context-length
-  and model-missing paths: fake-client tests.
+- Authentication, completion, rate-limit, timeout, malformed JSON, schema, context-length,
+  model-missing, pricing-change and fallback paths: fake-client and mocked-catalogue
+  tests.
 
 A real scan with a real model response, real recommendations, real approval creation and
 the dashboard display remains unverified until a key is configured. The mock tests are

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from reconx.core.enums import AssetKind
 from reconx.core.runner import RunOutcome
+from reconx.scope.models import extract_host
 from reconx.tools.base import AssetRecord, ParseResult, ToolAdapter, ToolContext
 from reconx.tools.specs import SUBFINDER
 
@@ -17,7 +18,7 @@ class SubfinderAdapter(ToolAdapter):
         return [
             ctx.binary or SUBFINDER.binaries[0],
             "-d",
-            ctx.target,
+            extract_host(ctx.target),
             "-json",
             "-silent",
             "-nc",

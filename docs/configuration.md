@@ -70,25 +70,43 @@ after you confirm each one.
 
 ```ini
 AI_ENABLED=false
+AI_SETUP_COMPLETED=false
+AI_MODEL_MODE=manual
 OPENROUTER_API_KEY=
-OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+OPENROUTER_MODEL=
 AI_TIMEOUT=60
 AI_MAX_TOKENS=4096
 ```
 
 - The file is created with mode 600 where the OS supports it.
 - The key is never printed in full, never logged and never stored in SQLite.
-- `reconx ai disable` writes `AI_ENABLED=false` and nothing else.
+- If an OS keyring is available, `OPENROUTER_API_KEY_REF` holds the reference and the
+  plain key is not written to `.env`.
+- `reconx ai disable` writes `AI_ENABLED=false` and keeps the rest of the file.
 - Existing unrelated lines are preserved.
 
-## config/models.yaml
+## Model selection
 
-Documentation for choosing a model. The default is the free model
-`nvidia/nemotron-3-ultra-550b-a55b:free`. Set `OPENROUTER_MODEL` to any free model id
-you have access to, then run `reconx ai test`. The test checks the model list, requires a
-zero price for the configured model and sends one small real completion. It fails when
-the key is rejected, the model is not listed or the price is not zero. RECONX never falls
-back to a paid model and does not change the model automatically.
+Run `reconx` for the first-run wizard, or `reconx ai select` later. RECONX reads
+`GET https://openrouter.ai/api/v1/models` and excludes every model whose prompt or
+completion price is not exactly zero. It also requires text input and output, structured
+JSON support and chat use, and excludes embedding, reranking, image, audio, music and
+video models. The `:free` suffix is not trusted.
+
+`AI_MODEL_MODE` controls the behaviour:
+
+- `auto` — rank the eligible free models and validate the best candidate; on failure try
+  at most two more, save the first working model, and switch only between validated free
+  models.
+- `manual` — a pinned model id in `OPENROUTER_MODEL`.
+- `router` — `OPENROUTER_MODEL=openrouter/free`; OpenRouter chooses per request, so the
+  model can vary and scans are not reproducible. A pinned model is preferred.
+
+Pricing is rechecked on every refresh, before a model change and before each scan
+analysis. If zero pricing cannot be verified, the AI step stops with a warning; there is
+no paid fallback. `reconx ai test` checks the model list, requires a zero prompt and
+completion price, sends one small structured completion and reports only `set` or
+`not set` for the key.
 
 ## Database URL
 

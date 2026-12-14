@@ -1,13 +1,20 @@
 # AI model settings.
-# The model is selected with OPENROUTER_MODEL or `reconx ai set-model`.
-# RECONX uses free models only. A paid model is refused by `reconx ai test`.
+# The selected model is stored in .env as OPENROUTER_MODEL with AI_MODEL_MODE.
+# Use `reconx` (first run), `reconx ai select` or `reconx ai mode` to change it.
+# RECONX uses free models only. Models are discovered from the live OpenRouter
+# catalogue; the :free suffix is not trusted and a paid model is refused.
+#
+# AI_MODEL_MODE=auto      rank and validate eligible free models
+# AI_MODEL_MODE=manual    use the pinned OPENROUTER_MODEL
+# AI_MODEL_MODE=router    OPENROUTER_MODEL=openrouter/free
+#
+# Inspect the current choices and prices:
+#   reconx ai models
+#   reconx ai test
 
-default_model: nvidia/nemotron-3-ultra-550b-a55b:free
-
-# Other free OpenRouter models. Verify the id and the zero price on
-# https://openrouter.ai/models?max_price=0 before you set one.
+selection_mode: manual
 examples:
-  - id: nvidia/nemotron-3-ultra-550b-a55b:free
-    note: "Default. 1,000,000 token context, free."
-  - id: google/gemma-4-31b-it:free
-    note: "Smaller free model."
+  - id: openrouter/free
+    note: "Router: OpenRouter chooses per request. The model can vary; prefer a pinned id."
+  - id: <pinned-free-model-id>
+    note: "Copy a current id from `reconx ai models`. Pricing is rechecked before every scan."

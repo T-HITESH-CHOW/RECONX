@@ -95,7 +95,11 @@ class GowitnessAdapter(ToolAdapter):
             url = str(record.get("url") or record.get("final_url") or "").strip()
             if not url:
                 continue
-            filename = record.get("filename") or record.get("screenshot") or ""
+            # gowitness 3.2.2 writes the path in "file_name"; older records
+            # used "filename" and the screenshot field can be empty.
+            filename = (
+                record.get("filename") or record.get("file_name") or record.get("screenshot") or ""
+            )
             if not filename:
                 continue
             shots += 1

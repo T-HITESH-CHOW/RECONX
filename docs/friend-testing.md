@@ -62,13 +62,16 @@ Skip this if you do not have an OpenRouter key. Core reconnaissance works withou
 python run.py setup
 ```
 
-Answer "yes" to the AI question, paste your key (input is hidden and never shown again),
-and enter a model id from <https://openrouter.ai/models>. The key is written to `.env`
-with mode 600. It is never stored in the database and never printed in full.
+Answer "1" to enable AI and paste your key (input is hidden and never shown again). RECONX
+lists the currently eligible free models from OpenRouter. Choose automatic selection,
+a manual free model, or the `openrouter/free` router; automatic is recommended. The key
+is written to `.env` with mode 600 when no OS keyring is available. It is never stored in
+the database and never printed in full.
 
 ```bash
 python run.py ai test
 python run.py ai status
+python run.py ai models
 ```
 
 ## 5. Install the security tools you have

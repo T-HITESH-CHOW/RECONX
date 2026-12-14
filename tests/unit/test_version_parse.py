@@ -29,6 +29,11 @@ def test_subfinder_and_ffuf_versions():
     assert parse_version("no version here") is None
 
 
+def test_prerelease_suffix_is_kept_for_compatibility_checks():
+    assert parse_version("[INF] Current Version: v3.12.0-rc1") == "3.12.0-rc1"
+    assert parse_version("katana v1.10.0-beta.2") == "1.10.0-beta.2"
+
+
 def test_probe_marks_a_tool_optional_when_it_has_no_version_flag(tmp_path, monkeypatch):
     binary = tmp_path / "waymore"
     binary.write_text("#!/bin/sh\necho 'usage: waymore [-h]'\n", encoding="utf-8")

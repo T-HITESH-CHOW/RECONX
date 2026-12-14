@@ -10,6 +10,7 @@ import yaml
 from reconx.core.errors import ConfigError
 from reconx.core.runner import Runner, ToolInfo
 from reconx.tools.base import ToolAdapter
+from reconx.tools.compatibility import CompatibilityStatus, compatibility_for, evaluate
 from reconx.tools.dnsx import DnsxAdapter
 from reconx.tools.ffuf import FfufAdapter
 from reconx.tools.gowitness import GowitnessAdapter
@@ -114,12 +115,29 @@ class ToolRegistry:
                 install_url=spec.install_url,
                 install_hint=spec.install_hint,
                 description=spec.description,
+                version_optional=spec.version_optional,
             )
         return spec
 
     async def probe(self, name: str) -> ToolInfo:
         if name not in self._probes:
-            self._probes[name] = await self.runner.probe(self.spec_for(name))
+            info = await self.runner.probe(self.spec_for(name))
+            compatibility = compatibility_for(name)
+            if compatibility is not None:
+                result = evaluate(
+                    compatibility,
+                    available=info.available,
+                    version=info.version,
+                    version_optional=self.spec_for(name).version_optional,
+                )
+                info.compatibility = str(result.status)
+                info.latest_stable = compatibility.latest_stable
+                info.minimum_supported = compatibility.minimum_supported
+                info.latest_verified = compatibility.latest_verified
+                info.upgrade_hint = result.upgrade
+                if result.status == CompatibilityStatus.UNSUPPORTED and not info.error:
+                    info.error = result.detail
+            self._probes[name] = info
         return self._probes[name]
 
     async def probe_all(self) -> dict[str, ToolInfo]:

@@ -7,6 +7,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from reconx.ai.credentials import load_secret
+
 ENV_FILE = Path(".env")
 
 # Free OpenRouter model. Keep this model (or another `:free` one) so a scan never
@@ -19,6 +21,9 @@ class AISettings:
     enabled: bool = False
     api_key: str = field(default="", repr=False)
     model: str = DEFAULT_MODEL
+    model_mode: str = "manual"
+    setup_completed: bool = False
+    api_key_ref: str = ""
     timeout: float = 60.0
     max_tokens: int = 4096
     max_attempts: int = 2
@@ -37,12 +42,21 @@ class AISettings:
             "enabled": self.enabled,
             "configured": self.configured,
             "model": self.model,
+            "model_mode": self.model_mode,
+            "setup_completed": self.setup_completed,
             "api_key": "set" if self.api_key else "",
+            "credential_source": (
+                "keyring" if self.api_key_ref else ("env" if self.api_key else "")
+            ),
             "base_url": self.base_url,
             "timeout": self.timeout,
             "max_tokens": self.max_tokens,
             "max_attempts": self.max_attempts,
         }
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    return _read_env_file(path)
 
 
 def _read_env_file(path: Path) -> dict[str, str]:
@@ -78,10 +92,21 @@ def load_ai_settings(env_path: Path | None = None) -> AISettings:
         max_attempts = 2
 
     enabled = get("AI_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    api_key = get("OPENROUTER_API_KEY", "")
+    api_key_ref = get("OPENROUTER_API_KEY_REF", "")
+    if not api_key and api_key_ref:
+        api_key = load_secret(api_key_ref) or ""
+    mode = get("AI_MODEL_MODE", "manual").strip().lower()
+    if mode not in {"auto", "manual", "router"}:
+        mode = "manual"
     return AISettings(
         enabled=enabled,
-        api_key=get("OPENROUTER_API_KEY", ""),
+        api_key=api_key,
         model=get("OPENROUTER_MODEL", "") or DEFAULT_MODEL,
+        model_mode=mode,
+        setup_completed=get("AI_SETUP_COMPLETED", "false").strip().lower()
+        in {"1", "true", "yes", "on"},
+        api_key_ref=api_key_ref,
         timeout=timeout,
         max_tokens=max_tokens,
         max_attempts=max_attempts,
@@ -92,6 +117,7 @@ def load_ai_settings(env_path: Path | None = None) -> AISettings:
 def update_env_file(updates: dict[str, str], path: Path | None = None) -> Path:
     """Update keys in .env, preserving other lines and comments."""
     env_path = path or ENV_FILE
+    env_path.parent.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     if env_path.is_file():
         lines = env_path.read_text(encoding="utf-8").splitlines()

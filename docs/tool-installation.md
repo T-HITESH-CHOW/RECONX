@@ -11,19 +11,28 @@ reconx tools check
 
 ## Version requirements
 
-| Tool | Minimum major | Output mode used |
-| --- | --- | --- |
-| subfinder | 2 | `-json` (JSONL) |
-| dnsx | 1 | `-json` |
-| httpx (ProjectDiscovery) | 1 | `-json` |
-| waymore | any | URL file via `-oU` |
-| katana | 1 | `-jsonl` |
-| gowitness | 3 | `--write-jsonl` sidecar + screenshots |
-| ffuf | 2 | `-of json` |
-| nuclei | 3 | `-jsonl` |
+Checked against official stable releases on 2026-12-14. The full matrix is in
+[compatibility.md](compatibility.md).
 
-A tool whose major version is too old is reported as unusable rather than run with the
-wrong flags.
+| Tool | Latest stable | Minimum supported | Output mode used |
+| --- | --- | --- | --- |
+| subfinder | 2.17.0 | 2.6.0 | `-json` (JSONL) |
+| dnsx | 1.3.1 | 1.2.0 | `-json` |
+| httpx (ProjectDiscovery) | 1.13.1 | 1.6.0 | `-json` |
+| waymore | 8.9 | 8.0 | URL file via `-oU` |
+| katana | 1.9.0 | 1.1.0 | `-jsonl` |
+| gowitness | 3.2.2 | 3.0.0 | `--write-jsonl` sidecar + screenshots |
+| ffuf | 2.3.0 | 2.1.0 | `-of json` |
+| nuclei | 3.11.1 | 3.0.0 | `-jsonl` |
+
+A tool below the minimum is reported as unsupported and is not run. A tool between the
+minimum and the latest stable is reported as outdated and records a warning. Only the
+latest tested versions are claimed as verified. `reconx doctor` shows the installed and
+latest stable versions plus an upgrade hint; it never upgrades anything during a scan.
+
+waymore 8.9 has an upstream defect: `waymore --version` exits 0 without printing a
+version. RECONX therefore reports `version detection failed` even when the package is
+installed. Confirm it with `pip show waymore` or `pipx list`.
 
 ## Kali Linux
 

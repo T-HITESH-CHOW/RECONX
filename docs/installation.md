@@ -11,10 +11,12 @@ source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 
-python run.py setup
-python run.py doctor
 python run.py
 ```
+
+The first launch opens the setup wizard: choose AI or no AI, then RECONX detects tools,
+creates the workspace and opens the terminal interface. Run `python run.py doctor` after
+setup to verify the environment.
 
 Kali ships Python without `venv` by default on some images. If `python3 -m venv` fails:
 
@@ -31,7 +33,7 @@ cd RECONX
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python run.py setup
+python run.py
 ```
 
 ## Windows (PowerShell)
@@ -42,8 +44,7 @@ cd RECONX
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python run.py setup
-python run.py doctor
+python run.py
 ```
 
 Notes for Windows:

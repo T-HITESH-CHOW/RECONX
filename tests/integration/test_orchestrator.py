@@ -79,6 +79,32 @@ def make_orchestrator(settings, scan_id, tool_settings=None, ai_settings=None):
 
 
 @pytest.mark.usefixtures("fake_bin")
+def test_unsupported_tool_version_is_skipped_and_recorded(settings, tmp_path):
+    scope = Scope.from_rules(["example.com"])
+    scan = new_scan(settings, scope)
+    old = tmp_path / "old-katana"
+    old.write_text("#!/bin/sh\necho 'katana v1.0.0'\n", encoding="utf-8")
+    old.chmod(0o755)
+    tools = {"katana": ToolSettings({"binary": str(old)})}
+
+    final = asyncio.run(make_orchestrator(settings, scan.id, tools).run())
+
+    assert final == ScanStatus.COMPLETED
+    adapters = {
+        execution.adapter for execution in repo.list_executions(settings.database_url, scan.id)
+    }
+    assert "katana" not in adapters
+    events = [
+        repo.event_payload(event)
+        for event in repo.list_events(settings.database_url, scan.id)
+        if event.type == EventType.TOOL_SKIPPED
+        and repo.event_payload(event).get("adapter") == "katana"
+    ]
+    assert events
+    assert "older than minimum" in events[0]["reason"]
+
+
+@pytest.mark.usefixtures("fake_bin")
 def test_full_recon_chain_persists_real_results(settings):
     scope = Scope.from_rules(["example.com"])
     scan = new_scan(settings, scope)
@@ -266,6 +292,10 @@ def test_approved_proposal_runs_and_ai_followup_sees_results(settings, monkeypat
             return Analysis(summary=f"pass {calls['n']}"), {"total_tokens": 25}, None
 
     monkeypatch.setattr(orchestrator_module, "AIWorkflow", FakeAIWorkflow)
+    monkeypatch.setattr(
+        "reconx.ai.provider.ensure_free_selection",
+        lambda settings: {"id": settings.model, "free": True},
+    )
     scope = Scope.from_rules(["example.com"])
     scan = new_scan(settings, scope)
     approval = repo.create_approval(
@@ -350,6 +380,10 @@ def test_ai_proposals_become_approvals_with_evidence(settings, monkeypatch):
             )
 
     monkeypatch.setattr(orchestrator_module, "AIWorkflow", FakeAIWorkflow)
+    monkeypatch.setattr(
+        "reconx.ai.provider.ensure_free_selection",
+        lambda settings: {"id": settings.model, "free": True},
+    )
     scope = Scope.from_rules(["example.com"])
     scan = new_scan(settings, scope)
     ai_settings = AISettings(enabled=True, api_key="test-key-not-a-secret", model="vendor/model")

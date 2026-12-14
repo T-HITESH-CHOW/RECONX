@@ -15,6 +15,10 @@ def test_doctor_all_checks_present(settings):
     for check in checks:
         assert check.status in {PASS, WARNING, FAIL, "OPTIONAL"}
     assert not any(check.failed for check in checks)
+    tool = next(check for check in checks if check.name.startswith("tool:"))
+    assert tool.installed
+    assert tool.latest.startswith("v")
+    assert tool.compatibility
 
 
 def test_doctor_warns_before_first_migration(tmp_path):

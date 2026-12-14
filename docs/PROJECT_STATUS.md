@@ -11,10 +11,11 @@ This file states exactly what exists, what was tested, and what was not verified
 | --- | --- |
 | OS | Kali GNU/Linux Rolling 2026.4 |
 | Python | 3.14.10 in `.venv` |
-| Installed external tools | subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1 (ProjectDiscovery), katana 1.9.0, gowitness 3.2.2, ffuf 2.3.0, nuclei 3.11.1 |
-| Missing external tools | waymore |
-| Browser used for UI checks | system Chromium (headless); gowitness screenshot run not performed |
-| OpenRouter | no API key was available. The configured model was listed publicly with zero price on 14 Dec 2026; no live analysis succeeded |
+| Installed external tools | subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1 (ProjectDiscovery), waymore 8.9, katana 1.9.0, gowitness 3.2.2, ffuf 2.3.0, nuclei 3.11.1 |
+| Missing external tools | none, but waymore 8.9 prints no version for `--version` |
+| Browser used for UI checks | system Chromium 156.0.8078.129 (headless); latest stable 159.0.8154.58 |
+| Tool compatibility registry | `src/reconx/tools/compatibility.py`; matrix in `docs/compatibility.md` |
+| OpenRouter | no API key was available. The live free catalogue and zero-price filters were checked on 14 Dec 2026; no live analysis succeeded |
 
 ## Implemented and tested
 
@@ -28,15 +29,15 @@ This file states exactly what exists, what was tested, and what was not verified
 | Event system (persist then publish) | done | `tests/unit/test_events.py` |
 | Scope engine (include/exclude/IP/CIDR/DNS) | done | `tests/unit/test_scope.py`, `tests/security` |
 | Safe runner (timeout, process group, cap) | done | `tests/unit/test_runner.py` |
-| Version detection (labelled version preferred) | done | `tests/unit/test_version_parse.py` |
-| subfinder adapter | done, real run | argv/parse tests, 12 Dec run |
-| dnsx adapter (`-l` input list) | done, real run | 13 Dec run on example.com |
-| httpx adapter (ProjectDiscovery) | done, real run | 13 Dec run against a local lab |
-| waymore adapter | done, fixture only | file parsing test, fake-binary end-to-end |
-| katana adapter | done, real run | 13 Dec run against a local lab |
-| gowitness adapter (JSONL writer, browser check) | done, dependency-gated | JSONL test; skips when Chrome is missing |
-| ffuf adapter (approval gated) | done, real run | 13 Dec run against a local lab |
-| nuclei adapter (approval gated, v3 only) | done, version verified | parse test, approval flow test |
+| Version detection and compatibility status | done | `tests/unit/test_version_parse.py`, `tests/unit/test_compatibility.py` |
+| subfinder adapter | done, real 2.17.0 run | 14 Dec run on example.com; captured fixture |
+| dnsx adapter (`-l` input list) | done, real 1.3.1 run | 14 Dec run on example.com; captured fixture |
+| httpx adapter (ProjectDiscovery) | done, real 1.13.1 run | 14 Dec local lab; persisted |
+| waymore adapter | fixture only; 8.9 installed | version detection fails upstream; live archive run timed out at URLScan rate limit |
+| katana adapter | done, real 1.9.0 run | 14 Dec local lab; persisted |
+| gowitness adapter (JSONL writer, browser check) | done, real 3.2.2 screenshot | 14 Dec local lab; fixed `file_name` field compatibility |
+| ffuf adapter (approval gated) | done, real 2.3.0 run | 14 Dec local lab with wordlist |
+| nuclei adapter (approval gated, v3 only) | done, real 3.11.1 template run | 14 Dec custom local template; finding parsed |
 | Orchestrator (chain, persist, skip, resume) | done | `tests/integration/test_orchestrator.py` |
 | Pause / resume / cancel by database status | done | orchestrator tests |
 | Retry approval + new attempt | done | orchestrator and database tests |
@@ -50,6 +51,10 @@ This file states exactly what exists, what was tested, and what was not verified
 | CLI (setup, doctor, config, db, tools, ai, scans, approvals, graph, reports, integrations, tui) | done | `tests/integration/test_cli.py` |
 | TUI (9 sections, responsive layout, keyboard control, live refresh) | done | `tests/integration/test_tui.py` at 80×24, 100×30, 120×40 and 160×50 |
 | Setup wizard | done | `tests/integration/test_setup.py` |
+| First-run welcome, AI/no-AI paths, persistence | done; real first launch checked in a pseudo-terminal | `tests/integration/test_first_run.py`, `tests/unit/test_onboarding.py` |
+| Live free-model discovery, pricing and capability filters, ranking | done; public catalogue checked on 14 Dec 2026 | `tests/unit/test_free_models.py`, `reconx ai models` |
+| Automatic, manual and router selection; save and revalidation | done; no live key | `tests/unit/test_onboarding.py` |
+| Runtime free-model fallback, no paid fallback | done | `tests/unit/test_model_fallback.py`, `tests/unit/test_model_validation.py` |
 | Doctor | done | `tests/integration/test_doctor.py` |
 | AI schemas and evidence grounding | done; uncited observations and proposals are removed | `tests/unit/test_ai.py` |
 | OpenRouter client (auth, retry, JSON repair, errors, usage) | done; fake-client tests plus a real rejected-key request | `tests/unit/test_ai.py`, `reconx ai test` with a dummy key |
@@ -66,26 +71,28 @@ This file states exactly what exists, what was tested, and what was not verified
 | Responsive dashboard | done, checked | 1600×1000 and 390×844; no page-level horizontal overflow |
 | Reduced motion | done, CSS rule | edge animation disabled under `prefers-reduced-motion` |
 | AI scope-safe options and one follow-up pass | done | `test_orchestrator.py` |
-| Free-model default, paid-model refusal and free alternatives | done | `test_ai.py`, public model list check |
+| Free-model discovery, paid-model refusal and free alternatives | done | `test_free_models.py`, `test_model_validation.py`, public model list check |
 | Dashboard AI panel (evidence, expected outcome, grounding) | done, checked in Chromium | stored analysis display test; 0 console errors; no live model response |
-| Test suite | 230 passed, 0 failed | `pytest` |
-| Lint and format | clean | `ruff check .`, `ruff format --check .` |
-| Repository security guard | clean | `python tools/ci_security.py` on 143 files |
+| Test suite | 290 passed, 0 failed, 1 skipped (291 collected) | `pytest` (live test skipped without `RECONX_LIVE_TOOLS=1`) |
+| Live local-lab integration | passed | `RECONX_LIVE_TOOLS=1 pytest tests/integration/test_real_latest_tools.py` |
+| Lint and format | clean | `ruff check .`, `ruff format --check .` (128 files) |
+| Repository security guard | clean | `python tools/ci_security.py` on 163 files |
 
-## External tool verification (13 Dec 2026)
+## External tool verification (14 Dec 2026)
 
-Only installed binaries were executed; everything else stays unverified.
+Only versions that were executed are marked verified. Fixtures and live runs are listed
+separately in [compatibility.md](compatibility.md).
 
 | Tool | Version | Command run | Result |
 | --- | --- | --- | --- |
-| subfinder | 2.17.0 | `subfinder -d example.com -json -silent -nc -duc` (reserved domain, 12 Dec) | exit 0, 22,671 JSON lines, all parsed |
-| dnsx | 1.3.1 | `dnsx -l dnsx.txt -json -a -aaaa -cname -mx -ns -txt -resp` on example.com | exit 0, 2 hosts, 8 addresses, 10 records |
+| subfinder | 2.17.0 | `subfinder -d example.com -json -silent -nc -duc` (reserved domain) | exit 0, 25,531 JSON lines captured; parser fixture added |
+| dnsx | 1.3.1 | `dnsx -l dnsx.txt -json -a -aaaa -cname -mx -ns -txt -resp` on example.com | exit 0, 2 hosts, 8 addresses; parser fixture added |
 | httpx | 1.13.1 | `httpx -l targets.txt -json -sc -title -td` against a local lab server | exit 0, 1 live endpoint, status 200, technologies parsed |
-| katana | 1.9.0 | `katana -list targets.txt -jsonl -d 1` against a local lab server | exit 0, 3 endpoints parsed |
-| ffuf | 2.3.0 | `ffuf -u http://127.0.0.1:PORT/FUZZ -w words.txt -of json` against a local lab server | exit 0, 3 matches parsed |
-| gowitness | 3.2.2 | version probe only | needs Chrome/Chromium; the stage now skips with a clear message |
-| nuclei | 3.11.1 | version probe only | v3 detected correctly; not executed (no template run) |
-| waymore | not installed | none | adapter fixture-tested only |
+| katana | 1.9.0 | `katana -list targets.txt -jsonl -d 2 -jc` against a local lab server | exit 0, 5 endpoints; persisted in the live integration test |
+| ffuf | 2.3.0 | `ffuf -u http://127.0.0.1:PORT/FUZZ -w words.txt -of json` against a local lab server | exit 0, 2 matches parsed |
+| gowitness | 3.2.2 | `gowitness scan file ... --write-jsonl` with Chromium 156 | exit 0, 1 JPEG and JSONL sidecar; fixed `file_name` parsing |
+| nuclei | 3.11.1 | custom local template against a local lab server | exit 0, 1 finding parsed |
+| waymore | 8.9 | `waymore -i example.com -mode U -oU ... -l 5` | timed out at URLScan rate limit; version flag prints nothing |
 
 ## End-to-end result (14 Dec 2026)
 
@@ -127,11 +134,13 @@ subfinder ran against an IP; that stage is now skipped for IP targets.
    schema validation and grounding are tested with fake clients. A real request with a
    dummy invalid key confirmed the rejection path and secret-free error text, but not a
    successful model response.
-2. **No waymore run.** The package is not installed.
-3. **No gowitness screenshot.** Chrome/Chromium is not installed; the dependency check
-   and JSONL parsing are tested instead.
-4. **No nuclei template run.** The binary is detected; template execution and its network
-   traffic were not run here.
+2. **No completed waymore archive run.** 8.9 is installed and its flags were checked,
+   but URLScan rate-limited the live run and it timed out. Its `--version` also prints
+   nothing, so RECONX reports version detection failed.
+3. **No latest-browser run.** gowitness 3.2.2 produced a real screenshot with Chromium
+   156.0.8078.129; latest stable Chromium 159.0.8154.58 was not installed.
+4. **Python 3.15.3 not tested.** The verified runtime is 3.14.10; RECONX requires >=3.12.
+   Go 1.27.5 was not tested (installed Go is 1.27.4, build-time only).
 5. **No Burp Suite or Caido instance.** Their clients were tested with mocked responses.
 6. **Windows and macOS are untested.** Only Linux was used.
 7. **No publish-subscribe event bus.** The dashboard polls the database once a second.

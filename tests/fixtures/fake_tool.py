@@ -46,7 +46,7 @@ def main() -> int:
         ARGS and ARGS[0] == "version"
     )
     if version_request:
-        print(f"{NAME} v4.0.0")
+        print(f"{NAME} v9.0.0")
         return 0
 
     if os.environ.get("FAKE_FAIL"):

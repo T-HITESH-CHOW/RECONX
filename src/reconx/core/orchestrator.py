@@ -719,6 +719,9 @@ class Orchestrator:
             return
 
         evidence = getattr(workflow, "evidence", {}) or {}
+        grounding_warnings = list(getattr(workflow, "warnings", []) or [])
+        for warning in grounding_warnings:
+            self.emitter.emit(EventType.TOOL_WARNING, adapter="ai", warning=redact_text(warning))
         evidence_ref = {
             "scan_id": self.scan_id,
             "asset_total": evidence.get("asset_total"),
@@ -739,6 +742,7 @@ class Orchestrator:
                     "model": self.ai_settings.model,
                     "followup": followup,
                     "evidence": evidence_ref,
+                    "grounding": grounding_warnings,
                 },
                 indent=2,
                 ensure_ascii=False,
@@ -767,12 +771,17 @@ class Orchestrator:
                     warning=f"dropped out-of-scope proposal for {proposal.target}",
                 )
                 continue
+            proposal_data = {
+                **proposal.model_dump(),
+                "approval_required": True,
+                "executed": False,
+            }
             approval = repo.create_approval(
                 self.database_url,
                 self.scan_id,
                 kind=ApprovalKind.AI_PROPOSAL,
                 title=f"AI: {proposal.tool} {proposal.target}",
-                proposal={**proposal.model_dump(), "executed": False},
+                proposal=proposal_data,
             )
             self.emitter.emit(
                 EventType.AI_PROPOSAL_CREATED,

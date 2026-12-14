@@ -5,7 +5,26 @@ pre-1.0, so minor versions may change behaviour.
 
 ## [Unreleased]
 
-Interface redesign. No release is tagged until the browser and TUI verification pass.
+Interface redesign and real OpenRouter hardening. No release is tagged until a live AI
+analysis and the browser verification pass.
+
+### AI operator
+
+- Evidence now carries stable `asset:`, `endpoint:`, `finding:`, `execution:` and
+  `scan:` references plus stored relations, technologies and evidence excerpts.
+- Proposals require evidence references, a concrete expected outcome and an approval
+  flag. The approval row preserves all fields.
+- Added evidence grounding: uncited observations and proposals are removed and recorded
+  as warnings before any approval is created.
+- `reconx ai test` now checks the free price and sends one small real completion, so it
+  detects a rejected key instead of treating the public model list as proof.
+- Added free-model alternatives for a missing model, without changing the configured
+  model.
+- Added diagnostics for rejected keys, missing models, rate limits, timeouts, network
+  errors, malformed JSON, schema failures, context overflow and unsupported JSON mode.
+- The dashboard now shows the analysis even when AI is currently disabled, plus
+  observations, tool failures, grounding warnings, evidence references and expected
+  outcomes.
 
 ### Changed
 

@@ -14,7 +14,7 @@ This file states exactly what exists, what was tested, and what was not verified
 | Installed external tools | subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1 (ProjectDiscovery), katana 1.9.0, gowitness 3.2.2, ffuf 2.3.0, nuclei 3.11.1 |
 | Missing external tools | waymore |
 | Browser used for UI checks | system Chromium (headless); gowitness screenshot run not performed |
-| OpenRouter | no API key was available, so no live completion was made |
+| OpenRouter | no API key was available. The configured model was listed publicly with zero price on 14 Dec 2026; no live analysis succeeded |
 
 ## Implemented and tested
 
@@ -51,8 +51,10 @@ This file states exactly what exists, what was tested, and what was not verified
 | TUI (9 sections, responsive layout, keyboard control, live refresh) | done | `tests/integration/test_tui.py` at 80×24, 100×30, 120×40 and 160×50 |
 | Setup wizard | done | `tests/integration/test_setup.py` |
 | Doctor | done | `tests/integration/test_doctor.py` |
-| AI schemas and validation | done | `tests/unit/test_ai.py` |
-| OpenRouter client (retry, JSON repair, errors, usage) | done with a fake client | `tests/unit/test_ai.py` |
+| AI schemas and evidence grounding | done; uncited observations and proposals are removed | `tests/unit/test_ai.py` |
+| OpenRouter client (auth, retry, JSON repair, errors, usage) | done; fake-client tests plus a real rejected-key request | `tests/unit/test_ai.py`, `reconx ai test` with a dummy key |
+| AI connection test (model list, free price, real completion) | done; real completion not possible without a key | `tests/unit/test_ai.py` |
+| AI proposal fields (evidence, expected outcome, approval) | done; preserved in the approval row | `test_ai_proposals_become_approvals_with_evidence` |
 | LangGraph workflow | constructed and compiled | exercised only with a fake client |
 | Burp REST and Caido GraphQL clients | request/response only | `tests/integration/test_integrations.py` |
 | URL/scope export for Burp and Caido | done | integration tests |
@@ -64,10 +66,11 @@ This file states exactly what exists, what was tested, and what was not verified
 | Responsive dashboard | done, checked | 1600×1000 and 390×844; no page-level horizontal overflow |
 | Reduced motion | done, CSS rule | edge animation disabled under `prefers-reduced-motion` |
 | AI scope-safe options and one follow-up pass | done | `test_orchestrator.py` |
-| Free-model default and paid-model refusal | done | `test_ai.py`, public model list check |
-| Test suite | 216 passed, 0 failed | `pytest` |
+| Free-model default, paid-model refusal and free alternatives | done | `test_ai.py`, public model list check |
+| Dashboard AI panel (evidence, expected outcome, grounding) | done, checked in Chromium | stored analysis display test; 0 console errors; no live model response |
+| Test suite | 230 passed, 0 failed | `pytest` |
 | Lint and format | clean | `ruff check .`, `ruff format --check .` |
-| Repository security guard | clean | `python tools/ci_security.py` on 146 files |
+| Repository security guard | clean | `python tools/ci_security.py` on 143 files |
 
 ## External tool verification (13 Dec 2026)
 
@@ -94,6 +97,18 @@ Result: `completed`, 3 assets, 2 endpoints, 4 executions, 31 events, 0 findings 
 Markdown, HTML and JSON reports. The new 2D dashboard showed the same counts and 14
 pipeline nodes with 12 edges; it reported 0 console errors.
 
+AI-enabled negative run:
+
+```bash
+RECONX_WORKSPACE=/tmp/reconx-ai-lab AI_ENABLED=true OPENROUTER_API_KEY= \
+  reconx scan http://127.0.0.1:9102 --allow-private --yes --no-browser
+```
+
+Result: `completed`, 3 assets, 2 endpoints, 4 executions, 32 events. The AI node was
+`skipped` with `AI_ENABLED is true but OPENROUTER_API_KEY or OPENROUTER_MODEL is missing`.
+No AI analysis artifact, proposal or approval was written. This is the honest no-key path,
+not a live model test.
+
 ## End-to-end result (13 Dec 2026)
 
 ```bash
@@ -107,8 +122,11 @@ subfinder ran against an IP; that stage is now skipped for IP targets.
 
 ## Not verified (honest list)
 
-1. **No live AI completion.** There is no OpenRouter key in this environment. The
-   workflow, retry, JSON repair and schema validation are tested with fake clients.
+1. **No live AI analysis.** There is no OpenRouter key in this environment; `.env`
+   contains only `AI_ENABLED=false`. The workflow, connection probe, retry, JSON repair,
+   schema validation and grounding are tested with fake clients. A real request with a
+   dummy invalid key confirmed the rejection path and secret-free error text, but not a
+   successful model response.
 2. **No waymore run.** The package is not installed.
 3. **No gowitness screenshot.** Chrome/Chromium is not installed; the dependency check
    and JSONL parsing are tested instead.

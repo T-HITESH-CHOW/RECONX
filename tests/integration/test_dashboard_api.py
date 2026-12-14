@@ -115,7 +115,10 @@ def test_snapshot_includes_the_ai_analysis(seeded, tmp_path):
                     "tool": "katana",
                     "target": "https://www.example.com",
                     "reason": "crawl",
+                    "evidence": ["asset:1"],
+                    "expected_outcome": "stored endpoints",
                     "risk": "active",
+                    "approval_required": True,
                     "options": {},
                 }
             ],

@@ -11,7 +11,12 @@ from __future__ import annotations
 from typing import Any, TypedDict
 
 from reconx.ai.config import AISettings
-from reconx.ai.context import SYSTEM_PROMPT, build_user_prompt, collect_evidence
+from reconx.ai.context import (
+    SYSTEM_PROMPT,
+    build_user_prompt,
+    collect_evidence,
+    ground_analysis,
+)
 from reconx.ai.provider import AIError, OpenRouterClient
 from reconx.ai.schemas import Analysis
 from reconx.utils.logging import get_logger
@@ -39,6 +44,8 @@ class AIWorkflow:
         self.client = OpenRouterClient(settings)
         # The exact evidence packet that was sent, kept for the audit artifact.
         self.evidence: dict = {}
+        # Statements and proposals dropped because their references were absent.
+        self.warnings: list[str] = []
         self._graph = self._build_graph()
 
     def _build_graph(self) -> Any:
@@ -71,7 +78,9 @@ class AIWorkflow:
                 analysis = Analysis.model_validate(state.get("analysis") or {})
             except Exception as exc:  # noqa: BLE001
                 return {"error": f"invalid analysis: {exc}"}
-            return {"analysis": analysis.model_dump()}
+            grounded, warnings = ground_analysis(analysis, self.evidence)
+            self.warnings = warnings
+            return {"analysis": grounded.model_dump()}
 
         graph = StateGraph(AIState)
         graph.add_node("gather_evidence", gather_evidence)
@@ -84,7 +93,8 @@ class AIWorkflow:
         return graph.compile()
 
     def run(self, scan_id: str) -> tuple[Analysis | None, dict, str | None]:
-        """Return (analysis, usage, error)."""
+        """Return (analysis, usage, error). Grounded output only."""
+        self.warnings = []
         try:
             final: AIState = self._graph.invoke(
                 {"scan_id": scan_id, "system_prompt": SYSTEM_PROMPT}

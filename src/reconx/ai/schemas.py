@@ -6,6 +6,7 @@ code validates every field before anything is shown or executed.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -21,6 +22,8 @@ ALLOWED_TOOLS = {
     "nuclei",
 }
 ALLOWED_OPTIONS = {"severity", "depth", "targets", "wordlist", "url"}
+REFERENCE = re.compile(r"^(asset|endpoint|finding|execution|scan):[A-Za-z0-9_.-]+$")
+CITATION = re.compile(r"\[[^\]\n]{1,160}\]")
 
 
 class ProposedAction(BaseModel):
@@ -31,7 +34,10 @@ class ProposedAction(BaseModel):
     tool: str
     target: str
     reason: str = Field(default="", max_length=1000)
+    evidence: list[str] = Field(min_length=1, max_length=12)
+    expected_outcome: str = Field(min_length=1, max_length=600)
     risk: Literal["passive", "active", "intrusive"] = "passive"
+    approval_required: bool = True
     options: dict[str, str | int | list[str]] = Field(default_factory=dict)
 
     @field_validator("tool")
@@ -40,6 +46,18 @@ class ProposedAction(BaseModel):
         cleaned = value.strip().lower()
         if cleaned not in ALLOWED_TOOLS:
             raise ValueError(f"tool '{value}' is not in the allowlist")
+        return cleaned
+
+    @field_validator("evidence")
+    @classmethod
+    def _known_references(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for item in value:
+            ref = str(item).strip().strip("[]")
+            if not REFERENCE.fullmatch(ref):
+                raise ValueError(f"invalid evidence reference: {item!r}")
+            if ref not in cleaned:
+                cleaned.append(ref)
         return cleaned
 
     @field_validator("options")
@@ -76,5 +94,16 @@ class Analysis(BaseModel):
     @classmethod
     def _no_control_chars(cls, value):
         if isinstance(value, list):
-            return [str(v).replace("\x00", "")[:500] for v in value][:40]
+            cleaned = []
+            for item in value[:40]:
+                text = str(item).replace("\x00", "")
+                if len(text) > 600:
+                    # Keep the citations at the end; grounding needs them.
+                    citations = CITATION.findall(text)
+                    tail = " ".join(citations[-3:])
+                    text = text[: max(0, 600 - len(tail) - 1)].rstrip()
+                    if tail:
+                        text = f"{text} {tail}"
+                cleaned.append(text)
+            return cleaned
         return value.replace("\x00", "")

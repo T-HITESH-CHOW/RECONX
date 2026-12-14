@@ -7,8 +7,6 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from reconx.utils.redact import mask_secret
-
 ENV_FILE = Path(".env")
 
 # Free OpenRouter model. Keep this model (or another `:free` one) so a scan never
@@ -39,7 +37,7 @@ class AISettings:
             "enabled": self.enabled,
             "configured": self.configured,
             "model": self.model,
-            "api_key": mask_secret(self.api_key) if self.api_key else "",
+            "api_key": "set" if self.api_key else "",
             "base_url": self.base_url,
             "timeout": self.timeout,
             "max_tokens": self.max_tokens,

@@ -537,7 +537,7 @@ def ai_test() -> None:
     settings = load_ai_settings()
     console.print(f"AI enabled: {settings.enabled}")
     console.print(f"model:      {settings.model or '(not set)'}")
-    console.print(f"key:        {settings.public_dict()['api_key'] or '(not set)'}")
+    console.print(f"key:        {'set (not shown)' if settings.api_key else '(not set)'}")
     if not settings.configured:
         console.print("[red]AI is not configured.[/red] Run: reconx setup")
         raise typer.Exit(2)
@@ -546,19 +546,41 @@ def ai_test() -> None:
     except AIError as exc:
         console.print(f"[red]FAIL[/red] {exc}")
         raise typer.Exit(1) from exc
+    alternatives = result.get("free_alternatives") or []
     if result.get("model_available") is False:
         console.print(
-            f"[red]FAIL[/red] the key works, but the model {settings.model!r} is not "
-            "listed by the provider. Set OPENROUTER_MODEL to an available model."
+            f"[red]FAIL[/red] the model {settings.model!r} is not listed by the provider. "
+            "Set OPENROUTER_MODEL to an available free model."
         )
+        if alternatives:
+            console.print("Free models listed now:")
+            for item in alternatives:
+                context = item.get("context_length")
+                suffix = f" · context {context}" if context else ""
+                console.print(f"  {item['id']}{suffix}")
         raise typer.Exit(1)
-    if result.get("free") is False:
+    if result.get("free") is not True:
+        state = "is paid" if result.get("free") is False else "has no listed price"
         console.print(
-            "[red]FAIL[/red] this model is not free. RECONX uses free models only; "
-            "set OPENROUTER_MODEL to a model whose id ends in :free."
+            f"[red]FAIL[/red] the model {settings.model!r} {state}. RECONX uses free "
+            "models only. Set OPENROUTER_MODEL to a model whose price is zero."
         )
+        if alternatives:
+            console.print("Free models listed now:")
+            for item in alternatives:
+                console.print(f"  {item['id']}")
         raise typer.Exit(1)
-    console.print(f"[green]Connected.[/green] {result}")
+    if result.get("auth_ok") is not True:
+        console.print("[red]FAIL[/red] the provider did not confirm the key with a completion.")
+        raise typer.Exit(1)
+    context = result.get("context_length")
+    detail = ""
+    if context:
+        detail = f" · context {context} tokens"
+    console.print(
+        f"[green]Connected.[/green] key accepted · model available · free{detail} · "
+        f"{result.get('latency_ms', '?')} ms · reply {result.get('reply', '')!r}"
+    )
 
 
 @ai_app.command("analyze")
@@ -579,8 +601,9 @@ def ai_analyze(
     if not ai_settings.enabled:
         console.print("[yellow]AI_ENABLED is false; this reads evidence only.[/yellow]")
     console.print(f"model: {ai_settings.model}")
+    workflow = AIWorkflow(ai_settings, settings.database_url)
     try:
-        analysis, usage, error = AIWorkflow(ai_settings, settings.database_url).run(scan.id)
+        analysis, usage, error = workflow.run(scan.id)
     except Exception as exc:  # noqa: BLE001 - shown to the operator
         console.print(f"[red]FAIL[/red] {exc}")
         raise typer.Exit(1) from exc
@@ -598,13 +621,19 @@ def ai_analyze(
     ):
         for item in items:
             console.print(f"  {title}: {item}")
+    warnings = getattr(workflow, "warnings", [])
+    for warning in warnings:
+        console.print(f"[yellow]grounding:[/yellow] {warning}")
     if not analysis.proposals:
         console.print("proposals: none")
     for proposal in analysis.proposals:
         console.print(
             f"  proposal: {proposal.tool} {proposal.target} "
-            f"risk={proposal.risk} reason={proposal.reason[:80]}"
+            f"risk={proposal.risk} approval={proposal.approval_required}"
         )
+        console.print(f"    reason: {proposal.reason[:160]}")
+        console.print(f"    evidence: {', '.join(proposal.evidence)}")
+        console.print(f"    expected: {proposal.expected_outcome[:160]}")
     console.print("Nothing was executed. Approvals are created only by a scan run.")
 
 

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from reconx.ai.config import AISettings
-from reconx.ai.schemas import Analysis
+from reconx.ai.schemas import Analysis, ProposedAction
 from reconx.core.enums import ApprovalKind, ApprovalStatus, EventType, ScanStatus
 from reconx.core.orchestrator import Orchestrator
 from reconx.core.runner import Runner
@@ -311,6 +311,70 @@ def test_approved_proposal_runs_and_ai_followup_sees_results(settings, monkeypat
     assert first["evidence"]["scan_id"] == scan.id
     approval_row = repo.get_approval(settings.database_url, approval.id)
     assert json.loads(approval_row.proposal_json)["executed"] is True
+
+
+@pytest.mark.usefixtures("fake_bin")
+def test_ai_proposals_become_approvals_with_evidence(settings, monkeypatch):
+    import reconx.core.orchestrator as orchestrator_module
+
+    class FakeAIWorkflow:
+        def __init__(self, ai_settings, database_url):
+            self.evidence = {"scan": {"counts": {}}, "asset_total": 0, "endpoint_total": 0}
+            self.warnings = ["AI grounding removed 1 proposal(s) with no valid evidence reference"]
+
+        def run(self, scan_id):
+            return (
+                Analysis(
+                    summary="One recommendation.",
+                    proposals=[
+                        ProposedAction(
+                            tool="httpx",
+                            target="http://www.example.com",
+                            reason="probe the discovered service",
+                            evidence=["asset:1"],
+                            expected_outcome="stored HTTP metadata",
+                            risk="active",
+                        ),
+                        ProposedAction(
+                            tool="nuclei",
+                            target="evil.test",
+                            reason="out of scope",
+                            evidence=["asset:2"],
+                            expected_outcome="should be dropped",
+                            risk="intrusive",
+                        ),
+                    ],
+                ),
+                {"total_tokens": 10},
+                None,
+            )
+
+    monkeypatch.setattr(orchestrator_module, "AIWorkflow", FakeAIWorkflow)
+    scope = Scope.from_rules(["example.com"])
+    scan = new_scan(settings, scope)
+    ai_settings = AISettings(enabled=True, api_key="test-key-not-a-secret", model="vendor/model")
+    final = asyncio.run(make_orchestrator(settings, scan.id, ai_settings=ai_settings).run())
+
+    assert final == ScanStatus.AWAITING_APPROVAL
+    approvals = [
+        item
+        for item in repo.list_approvals(settings.database_url, scan.id)
+        if item.kind == ApprovalKind.AI_PROPOSAL
+    ]
+    assert len(approvals) == 1
+    stored = json.loads(approvals[0].proposal_json)
+    assert stored["target"] == "http://www.example.com"
+    assert stored["evidence"] == ["asset:1"]
+    assert stored["expected_outcome"] == "stored HTTP metadata"
+    assert stored["approval_required"] is True
+    assert stored["executed"] is False
+
+    warnings = [
+        json.loads(event.payload_json or "{}").get("warning", "")
+        for event in repo.list_events(settings.database_url, scan.id)
+        if event.type == EventType.TOOL_WARNING
+    ]
+    assert any("grounding" in warning for warning in warnings)
 
 
 @pytest.mark.usefixtures("fake_bin")

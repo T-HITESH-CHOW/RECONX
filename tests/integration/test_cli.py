@@ -125,6 +125,13 @@ def test_ai_status(cli_env):
     assert '"enabled"' in result.stdout
 
 
+def test_ai_test_without_key_is_clear(cli_env):
+    result = runner.invoke(app, ["ai", "test"])
+    assert result.exit_code == 2
+    assert "not configured" in result.stdout
+    assert "OPENROUTER_API_KEY" not in result.stdout
+
+
 def test_db_status(cli_env):
     result = runner.invoke(app, ["db", "status"])
     assert result.exit_code == 0

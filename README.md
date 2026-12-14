@@ -129,14 +129,16 @@ The AI operator is optional and off by default. Core reconnaissance works withou
 
 | Capability | State |
 | --- | --- |
-| Evidence collection from stored rows | Implemented; capped at about 60 KB |
-| OpenRouter client, retries, bounded JSON repair | Implemented; tested with a fake client |
-| Schema validation and tool allowlist | Implemented; tested |
+| Evidence collection from stored rows | Implemented; stable `asset:`, `endpoint:`, `finding:` and `execution:` references; capped at about 60 KB |
+| OpenRouter client, retries, bounded JSON repair | Implemented; tested with a fake client; real invalid-key rejection checked |
+| Schema validation, evidence grounding and tool allowlist | Implemented; uncited observations and proposals are removed |
+| Connection test | Implemented; checks the model list, zero price and one real completion |
 | Scope-safe proposals | Implemented; out-of-scope options are dropped or refused |
 | Human approval before execution | Implemented; every proposal creates an approval row |
 | Follow-up pass after approved operations | Implemented; one bounded pass per scan |
 | Dashboard AI panel and `reconx ai analyze` | Implemented |
-| Real completion with an OpenRouter key | **Not verified:** no OpenRouter API key was available in the validation environment |
+| Real analysis with an OpenRouter key | **Not verified:** no OpenRouter API key was available in the validation environment |
+| Default model availability | Confirmed in the public catalogue on 14 Dec 2026: listed, zero price, 1,000,000 token context. Access with a key is not confirmed. |
 
 **Configuration**
 
@@ -164,14 +166,16 @@ OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 | `AI_MAX_ATTEMPTS` | `2` | Attempts, including one repair round |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | API base URL |
 
-RECONX uses **free models only**. `reconx ai test` checks that the key works, that the
-model is listed and that its listed price is zero. A paid model fails the check, and
-there is no automatic paid fallback. The default free model was confirmed in the
-OpenRouter model list on 13 Dec 2026; access with your own key is not guaranteed.
+RECONX uses **free models only**. `reconx ai test` checks the public model list, requires a
+zero price for the configured model and sends one small real completion. A paid model or
+an unknown price fails the check. There is no automatic paid fallback and no automatic
+model change. If the model is missing, the command lists current free alternatives. The
+default free model was listed with zero price on 14 Dec 2026; access with your own key is
+not guaranteed.
 
 ```bash
 reconx ai status
-reconx ai test                      # exits 1 for a missing key, unknown model or paid model
+reconx ai test                      # exits 1 for a rejected key, unknown model or paid model; 2 without a key
 reconx ai analyze <scan-id>         # one real analysis; executes nothing
 reconx ai enable
 reconx ai disable
@@ -183,9 +187,14 @@ reconx ai disable
   adapters with a small option set.
 - Every proposed target is checked against the scope again in code. Model-supplied
   `targets`, `wordlist` and `url` values cannot widen the scan.
-- Every proposal becomes an approval row. Nothing intrusive runs without a decision.
+- Every proposal needs actual evidence references, a target host from the stored
+  evidence and an expected outcome. Every proposal becomes an approval row. Nothing
+  intrusive runs without a decision.
 - Model output is rejected as a whole if the schema fails. A repair attempt adds a
-  stricter instruction; it does not invent values.
+  stricter instruction; it does not invent values. After validation, an observation or
+  proposal that cites a missing reference is removed and recorded as a warning.
+- A rejected key, missing model, rate limit, timeout, malformed JSON and context overflow
+  each have a separate diagnostic. None of them creates a fake analysis.
 
 ## Supported tools and integration status
 
@@ -536,10 +545,10 @@ Local environment: Kali GNU/Linux Rolling, Python 3.14.10 in `.venv`.
 
 | Check | Result |
 | --- | --- |
-| `pytest` | **216 passed**, 0 failed |
+| `pytest` | **230 passed**, 0 failed |
 | `ruff check .` | clean |
 | `ruff format --check .` | clean, 115 files |
-| `python tools/ci_security.py` | clean, 146 files |
+| `python tools/ci_security.py` | clean, 143 files |
 | CI workflow | GitHub Actions: security + tests on Python 3.12, 3.13 and 3.14 |
 | TUI layout | 80×24, 100×30, 120×40 and 160×50 in the Textual test harness |
 | Dashboard in Chromium | all views loaded; 0 console errors |
@@ -547,6 +556,8 @@ Local environment: Kali GNU/Linux Rolling, Python 3.14.10 in `.venv`.
 | Responsive dashboard | 1600×1000 and 390×844; no page-level horizontal overflow |
 | Refresh | page reload and browser refresh kept the scan and live stream |
 | Reduced motion | CSS edge animation disabled by the reduced-motion rule |
+| AI panel in Chromium | stored analysis, evidence references, expected outcome and grounding warnings rendered; 0 console errors |
+| OpenRouter invalid key | a real request with a dummy invalid key was rejected with a clear message that did not print the key |
 
 Test evidence:
 
@@ -554,6 +565,16 @@ Test evidence:
   `tests/`.
 - Orchestrator approval, follow-up and scope-safe proposal tests are in
   `tests/integration/test_orchestrator.py`.
+- AI tests cover missing, invalid and paid models, free alternatives, a real completion
+  probe, malformed JSON, schema repair, rate limits, timeouts, context overflow, network
+  errors and evidence grounding. See `tests/unit/test_ai.py`.
+- A real request with a dummy invalid OpenRouter key reached the API and was rejected with
+  a clear key-rejection error without printing the key. The configured model was listed
+  with zero price on 14 Dec.
+  No valid key was available, so no live analysis succeeded.
+- Local scan with `AI_ENABLED=true` and no key: completed with 3 assets, 2 endpoints and
+  32 events; the AI node was skipped with a warning and no analysis, proposal or approval
+  was written.
 - Dashboard API, snapshot, static assets and the graph contract are covered in
   `tests/integration/test_dashboard_api.py`.
 - Real tool runs: subfinder 2.17.0, dnsx 1.3.1, httpx 1.13.1, katana 1.9.0, ffuf 2.3.0
@@ -563,15 +584,17 @@ Test evidence:
   --no-browser` completed with 3 assets, 2 endpoints, 4 executions, 31 events, 0 findings
   and three reports. The new dashboard showed the same rows and 0 console errors.
 
-**Not verified:** live OpenRouter completion (no OpenRouter API key was available in the
-validation environment), nuclei template execution,
+**Not verified:** a live OpenRouter analysis with a valid key (no OpenRouter API key was
+available in the validation environment), nuclei template execution,
 gowitness screenshots, a real waymore run, Burp/Caido against live servers, Windows and
 macOS, and PostgreSQL migrations. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Known limitations
 
 - Live AI integration is implemented but has not been exercised with a real key, so
-  model-specific JSON compliance and proposal quality are unknown.
+  model-specific JSON compliance, grounding compliance and proposal quality are unknown.
+- Evidence grounding depends on the model citing the supplied references. Output that
+  ignores the citation format is removed, even when the prose may be useful.
 - Adapter tests use fixture binaries and documented output shapes. New releases of a
   tool can change output and break a parser.
 - `gowitness` needs Chrome or Chromium. Without it, the stage is skipped with a reason. The

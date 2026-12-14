@@ -119,7 +119,7 @@ names every stage that did not complete.
 reconx tools list        # known tools, version, path, enabled state
 reconx tools check       # availability plus install guidance
 
-reconx ai status         # configuration, key masked
+reconx ai status         # configuration; key shown only as set or not set
 reconx ai test           # verifies the key, the model and the zero price
 reconx ai analyze <id>   # one real analysis of stored evidence; executes nothing
 reconx ai enable

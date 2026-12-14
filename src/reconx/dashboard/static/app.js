@@ -265,13 +265,11 @@ function eventDetail(event) {
 function renderAI() {
   const ai = state.ai || {};
   const analysis = ai.analysis;
-  $("ai-model").textContent = ai.enabled ? ai.model || "enabled" : "off";
-  if (!ai.enabled) {
-    $("ai-body").innerHTML = '<div class="empty">AI operator is disabled. Core reconnaissance does not need it.</div>';
-    return;
-  }
+  $("ai-model").textContent = analysis?.model || ai.model || (ai.enabled ? "enabled" : "off");
   if (!analysis) {
-    $("ai-body").innerHTML = '<div class="empty">No stored AI analysis for this scan.</div>';
+    $("ai-body").innerHTML = ai.enabled
+      ? '<div class="empty">No stored AI analysis for this scan.</div>'
+      : '<div class="empty">AI operator is disabled. Core reconnaissance does not need it.</div>';
     return;
   }
   if (analysis.available === false) {
@@ -287,13 +285,15 @@ function renderAI() {
     <div class="small muted">${esc(analysis.model || ai.model || "")} · evidence ${esc((analysis.evidence?.sha256 || "").slice(0, 12) || "—")}</div>
     ${list("Observations", analysis.observations)}
     ${list("Gaps", analysis.gaps)}
+    ${list("Tool failures", analysis.tool_failures)}
     ${list("Next steps", analysis.next_steps)}
+    ${list("Grounding checks", analysis.grounding)}
     ${
       analysis.proposals?.length
         ? `<div class="ai-block"><div class="ai-title">Proposed operations</div><ul>${analysis.proposals
             .map(
               (proposal) =>
-                `<li><span class="mono">${esc(proposal.tool)}</span> ${esc(proposal.target)} · ${esc(proposal.risk || "")}</li>`,
+                `<li><span class="mono">${esc(proposal.tool)}</span> ${esc(proposal.target)} · ${esc(proposal.risk || "")}<br><span class="small muted">evidence ${esc((proposal.evidence || []).join(", ") || "—")} · approval ${proposal.approval_required === false ? "required by policy" : "required"}</span><br>${esc(proposal.reason || "")}<br><span class="small muted">${esc(proposal.expected_outcome || "No expected outcome recorded.")}</span></li>`,
             )
             .join("")}</ul></div>`
         : ""
@@ -636,6 +636,8 @@ function proposalSummary(approval) {
     target: proposal.target || "—",
     risk: proposal.risk || "operator decision required",
     reason: proposal.reason || proposal.why || approval.kind,
+    evidence: (proposal.evidence || []).join(", "),
+    expected: proposal.expected_outcome || "not stated",
   };
 }
 
@@ -656,6 +658,8 @@ function renderApprovals() {
           <dt>operation</dt><dd>${esc(proposal.tool)}</dd>
           <dt>target</dt><dd>${esc(proposal.target)}</dd>
           <dt>why</dt><dd>${esc(proposal.reason)}</dd>
+          <dt>evidence</dt><dd>${esc(proposal.evidence || "—")}</dd>
+          <dt>expected</dt><dd>${esc(proposal.expected)}</dd>
           <dt>scope</dt><dd>${esc((scope.includes || []).join(", ") || "—")}</dd>
           <dt>impact</dt><dd>${esc(proposal.risk)}</dd>
           <dt>requested</dt><dd>${esc(approval.requested_at || "—")}</dd>

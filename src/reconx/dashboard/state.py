@@ -405,12 +405,13 @@ def ai_analysis(database_url: str, scan_id: str) -> dict | None:
         "usage": payload.get("usage") or {},
         "followup": bool(payload.get("followup")),
         "evidence": payload.get("evidence") or {},
+        "grounding": payload.get("grounding") or [],
         "summary": analysis.get("summary") or "",
         "observations": (analysis.get("observations") or [])[:20],
         "gaps": (analysis.get("gaps") or [])[:20],
         "tool_failures": (analysis.get("tool_failures") or [])[:20],
         "next_steps": (analysis.get("next_steps") or [])[:20],
-        "proposals": (analysis.get("proposals") or [])[:20],
+        "proposals": (analysis.get("proposals") or [])[:8],
     }
 
 

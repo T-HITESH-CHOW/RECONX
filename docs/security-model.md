@@ -66,7 +66,7 @@ control.
 
 - Only in `.env` (mode 600 when supported) or the environment.
 - Never in SQLite, never in reports, never in the TUI, never in full in any command
-  output (`reconx ai status` shows a masked suffix).
+  output (`reconx ai status` shows only `set` or `not set`).
 - Never committed: `.env` is in `.gitignore`.
 
 ## Approvals and audit

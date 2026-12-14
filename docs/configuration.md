@@ -85,8 +85,10 @@ AI_MAX_TOKENS=4096
 
 Documentation for choosing a model. The default is the free model
 `nvidia/nemotron-3-ultra-550b-a55b:free`. Set `OPENROUTER_MODEL` to any free model id
-you have access to, then run `reconx ai test`. `ai test` fails when the model is not free
-or the key cannot see it. RECONX never falls back to a paid model.
+you have access to, then run `reconx ai test`. The test checks the model list, requires a
+zero price for the configured model and sends one small real completion. It fails when
+the key is rejected, the model is not listed or the price is not zero. RECONX never falls
+back to a paid model and does not change the model automatically.
 
 ## Database URL
 

@@ -8,34 +8,66 @@ without the AI dependencies installed.
 - OpenRouter, base URL `https://openrouter.ai/api/v1`
 - Your own key: `OPENROUTER_API_KEY`
 - Model: `OPENROUTER_MODEL`, default `nvidia/nemotron-3-ultra-550b-a55b:free`
-- Free models only. `reconx ai test` fails when the model is not free or is not listed
-- No RECONX account, no hardcoded key, no automatic paid fallback
-- `AI_TIMEOUT` and `AI_MAX_TOKENS` are configurable
+- Free models only. `reconx ai test` fails when the model is missing, paid or of unknown
+  price
+- No RECONX account, no hardcoded key and no automatic paid fallback
+- `AI_TIMEOUT`, `AI_MAX_TOKENS` and `AI_MAX_ATTEMPTS` are configurable
 
-`reconx ai test` calls the models endpoint, reports whether your model id is listed and
-whether its price is zero, and never prints the key. It exits 1 when the key works but
-the model is not listed, or when the model is paid.
+On 14 Dec 2026 the default model was present in the public OpenRouter model list with a
+prompt and completion price of zero and a context length of 1,000,000 tokens. This checks
+the public catalogue only. It does not prove that a key can use the model.
 
-`reconx ai analyze <scan-id>` runs one real analysis against the stored evidence of a
-scan and prints the summary and proposals. It executes nothing and writes no approvals.
-Use it to check a key and a model without starting a scan.
+`reconx ai test`:
 
-`AI_MAX_ATTEMPTS` (default 2) bounds the retries. A retryable failure waits 0.5 s, then
-1 s, then 2 s, up to 4 s. Authentication, model-id and scope errors are never retried.
+1. Reads the model list and checks that the configured id is present.
+2. Checks the listed price. A paid model fails. No paid model is selected.
+3. Sends a small real completion. The model list is public, so only the completion proves
+   that the key is valid and that the key can use this model.
+4. Prints only `set` or `not set` for the key. The key is not stored in the database or
+   written to a report.
+
+If the model is missing, the command prints up to eight free models from the current
+catalogue. It does not change `OPENROUTER_MODEL`.
+
+`reconx ai analyze <scan-id>` runs one real analysis against stored evidence. It executes
+nothing and writes no approvals. Use it to inspect the model output without a scan.
+
+`AI_MAX_ATTEMPTS` (default 2) bounds retries. A retryable failure waits 0.5 s, then 1 s,
+then 2 s, up to 4 s.
+
+## Error handling
+
+| Failure | Behaviour |
+| --- | --- |
+| Missing key | Clear error before a request; `reconx setup` guidance |
+| Rejected key (401/403) | No retry; the message says the key was rejected |
+| Model missing (404) | No retry; free alternatives are listed; no model is changed |
+| Paid or unknown price | `reconx ai test` fails; no probe with a paid model |
+| Rate limit (429) | Retry with bounded backoff; final error asks the operator to wait |
+| Timeout | Retry with bounded backoff; final error names `AI_TIMEOUT` |
+| Network/DNS/TLS failure | Retry; final error names the connection or base URL |
+| Malformed JSON | One repair request with a stricter instruction |
+| Schema failure | One repair request; a second failure is recorded and creates no approval |
+| Context length | No retry; the message says the evidence is too large for the model |
+| JSON response mode unsupported | One retry without `response_format`; the prompt still requires JSON |
+| Empty reply | Clear error; no empty analysis is stored |
+
+Provider error text passes through `redact_text`. A key, bearer token or authorization
+header cannot appear in an event, artifact or terminal message.
 
 ## Graph
 
 `ai/workflow.py` compiles a LangGraph `StateGraph`:
 
 ```
-gather_evidence -> analyze -> validate -> END
+gather_evidence -> analyze -> validate (schema + evidence grounding) -> END
 ```
 
 | Node | Input | Output |
 | --- | --- | --- |
-| `gather_evidence` | scan id | size-capped evidence document |
+| `gather_evidence` | scan id | capped evidence document with stable references |
 | `analyze` | system prompt + fenced evidence | raw JSON + token usage |
-| `validate` | raw JSON | `Analysis` model or an error |
+| `validate` | raw JSON | grounded `Analysis` or an error |
 
 State is a `TypedDict` (`AIState`). Errors are returned in state, not raised, so a model
 failure becomes a recorded warning instead of a crashed scan.
@@ -44,30 +76,49 @@ failure becomes a recorded warning instead of a crashed scan.
 
 `ai/context.py` builds the document from rows only:
 
-- scan target, status and counts
-- assets grouped by kind (capped at 120)
-- endpoints (capped at 120)
-- findings (capped at 40)
-- executions, including failures with redacted error text
-- total payload capped at about 60 KB
+- scan target, status, counts and scope rules
+- assets grouped by kind, each with `ref`, source and clipped stored data
+- relations with source and target references
+- endpoints with `ref`, URL, status, content type, source and stored title/technology
+- findings with `ref`, severity, target, status and clipped stored evidence
+- executions with `ref`, adapter, stage, status, metrics and redacted error
+- failures with the stored status and error
+- explicit limits and a `truncated` flag
 
-No target's crawled content is sent. No secrets are sent.
+Limits: 240 assets (40 per kind), 120 endpoints, 40 findings, 200 relations and 40
+executions. The prompt is capped at 60,000 characters. No crawled page body, secret or
+arbitrary file is sent.
+
+Every asset, endpoint, finding and execution has an exact reference:
+
+```
+asset:12
+endpoint:4
+finding:2
+execution:exec_...
+scan:scan_...
+```
+
+The model may cite only these references.
 
 ## Output contract
 
 ```json
 {
   "summary": "string",
-  "observations": ["string"],
-  "gaps": ["string"],
-  "tool_failures": ["string"],
-  "next_steps": ["string"],
+  "observations": ["nginx serves the host [asset:12]"],
+  "gaps": ["missing evidence"],
+  "tool_failures": ["failed tool and stored error"],
+  "next_steps": ["useful next step"],
   "proposals": [
     {
       "tool": "katana",
       "target": "https://www.example.com",
-      "reason": "string",
-      "risk": "passive|active|intrusive",
+      "reason": "the stored service and endpoint support a crawl",
+      "evidence": ["asset:12", "endpoint:4"],
+      "expected_outcome": "new stored endpoints under the host",
+      "risk": "active",
+      "approval_required": true,
       "options": {"depth": 2}
     }
   ]
@@ -77,23 +128,47 @@ No target's crawled content is sent. No secrets are sent.
 Validation (`ai/schemas.py`):
 
 - `tool` must be one of subfinder, dnsx, httpx, waymore, katana, gowitness, ffuf, nuclei.
+- Every proposal needs at least one evidence reference and a non-empty
+  `expected_outcome`.
+- Evidence references must use the five allowed prefixes.
 - `options` may only contain `severity`, `depth`, `targets`, `wordlist`, `url`.
 - `depth` must be an integer 1–5.
 - At most 8 proposals, 40 observations, 20 next steps.
+
+## Evidence grounding
+
+Schema validation does not prove that a statement is supported by the scan. After schema
+validation, `ground_analysis` checks the citations:
+
+- An observation must have at least one bracketed reference, and every cited reference
+  must exist in the evidence packet. Uncited observations are removed.
+- A proposal keeps only references that exist. A proposal with no valid reference is
+  removed.
+- The proposal target host must appear in the stored target, assets, endpoints or
+  findings. A proposal for a host that was not collected is removed.
+- A `tool_failures` entry must mention a stored failed or skipped adapter, or its execution
+  reference. An invented failure is removed.
+- `approval_required` is forced to `true`.
+- Removed items are recorded as `TOOL_WARNING` events and in the `grounding` list of the
+  analysis artifact. They are not silently shown as facts.
+
+The dashboard shows the grounding messages, the evidence references and the expected
+outcome for each proposal.
 
 At execution time the model's `options` are filtered again. `targets` keeps only values
 that pass the scope check, and the approved target is always first. `wordlist` and `url`
 are ignored: the operator configuration and the approved target decide those. This
 prevents a proposal from widening the scan scope or reading an arbitrary file.
 
-A reply that fails validation is rejected as a whole and recorded as an AI warning.
-
 ## Human approval
 
-Every proposal becomes an `approvals` row with status `pending`. The scan ends in
-`awaiting_approval`. The operator approves or rejects it, then `reconx scans start`
-executes only the approved proposals, once, through the same adapter and runner used by
-the rest of the scan.
+Every proposal becomes an `approvals` row with status `pending`, including passive
+proposals. The scan ends in `awaiting_approval`. The operator approves or rejects it, then
+`reconx scans start` executes only the approved proposals, once, through the same adapter
+and runner used by the rest of the scan.
+
+The approval stores the tool, target, reason, evidence references, expected outcome, risk
+and `approval_required`. The TUI and dashboard show these fields.
 
 After at least one approved operation runs, RECONX makes one follow-up AI pass with the
 new evidence. That pass is bounded to one, so the model cannot start a loop. Its node is
@@ -112,6 +187,7 @@ Execution is skipped if the target is no longer in scope. The approval is marked
   with a fixed option set.
 - Tool names and options are allowlisted in code, not in prompt text.
 - Scope is re-checked in code before execution.
+- An invented reference removes the statement or proposal before an approval is created.
 
 ## Token use
 
@@ -119,9 +195,29 @@ Execution is skipped if the target is no longer in scope. The approval is marked
 `AI_ANALYSIS_COMPLETED` event. No cost estimate is fabricated; the provider's numbers are
 reported as-is.
 
-Each analysis artifact also stores an `evidence` block: scan id, asset and endpoint
-totals, counts and the SHA-256 of the exact evidence packet. The dashboard shows the
-latest analysis, its summary and proposals with their approval state.
+Each analysis artifact stores the model, usage, grounding warnings and an evidence block:
+scan id, asset and endpoint totals, counts and the SHA-256 of the exact evidence packet.
+The dashboard shows the latest analysis, its summary, observations, gaps, tool failures,
+next steps, grounding warnings and proposals.
+
+## Live verification status
+
+No `OPENROUTER_API_KEY` is present in this environment. `.env` contains only
+`AI_ENABLED=false`. The following were verified without a live success claim:
+
+- Missing key: `reconx ai test` exits 2 with a clear message.
+- Invalid key: a real request with a dummy invalid key reached OpenRouter and the client
+  reported `the API key was rejected` without printing the key.
+- Public catalogue: the configured model is listed with zero price on 14 Dec 2026.
+- Local scan with `AI_ENABLED=true` and no key: scan completed, the AI node was marked
+  `skipped` with the missing-key warning, and no analysis, proposal or approval was
+  written.
+- Authentication, completion, rate-limit, timeout, malformed JSON, schema, context-length
+  and model-missing paths: fake-client tests.
+
+A real scan with a real model response, real recommendations, real approval creation and
+the dashboard display remains unverified until a key is configured. The mock tests are
+not presented as live AI verification.
 
 ## Limitations
 
@@ -131,3 +227,5 @@ latest analysis, its summary and proposals with their approval state.
   approvals and analysis rows in SQLite, so a restart never loses a pending decision.
 - A proposal cannot chain to another proposal in the same run. The follow-up pass creates
   new approvals, and each one needs an operator decision.
+- Free-model JSON quality is model-dependent. A schema or grounding failure is visible,
+  but it can remove useful output.

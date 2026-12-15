@@ -496,7 +496,7 @@ reconx dashboard --scan <scan-id>
 | `reconx report [scan-id] [--format md\|html\|json\|both\|all]` | Write reports; latest completed scan by default |
 | `reconx stop [scan-id] [--all]` | Stop the current scan; ask when several are active |
 | `reconx demo [--workspace DIR]` | Offline demo with fixture tools |
-| `reconx doctor` | Check Python, database, workspace, tools, AI and TUI |
+| `reconx doctor` | Check Python, database, workspace, tools, AI and TUI; external tool issues are warnings, required failures exit 1 |
 | `reconx setup` | First-run wizard |
 | `reconx dashboard [--scan ID] [--port N] [--no-browser]` | Local dashboard; current scan by default |
 | `reconx tools list` | Installed tools, versions, paths and enabled state |
@@ -631,7 +631,7 @@ Local environment: Kali GNU/Linux Rolling, Python 3.14.10 in `.venv`.
 
 | Check | Result |
 | --- | --- |
-| `pytest` | **292 passed**, 0 failed, 1 skipped (opt-in live tool test) |
+| `pytest` | **293 passed**, 0 failed, 1 skipped (opt-in live tool test) |
 | `ruff check .` | clean |
 | `ruff format --check .` | clean, 132 files |
 | `python tools/ci_security.py` | clean, 167 files |

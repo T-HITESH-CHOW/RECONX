@@ -2,8 +2,10 @@
 
 Start with `python run.py doctor`. It prints the failing component and a fix hint.
 Records are `PASS`, `WARNING`, `FAIL` or `OPTIONAL`, and the command exits non-zero only
-on a real failure. `doctor` is read-only: it never creates, migrates or changes the
-database.
+on a real failure of a required component (for example Python, dependencies, workspace,
+database, tool config or TUI). External tools are optional: a missing, outdated,
+unsupported or unreadable tool is a warning. `doctor` is read-only: it never creates,
+migrates or changes the database.
 
 | Symptom | Action |
 | --- | --- |

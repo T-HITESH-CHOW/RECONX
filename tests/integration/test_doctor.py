@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 
 import pytest
 
@@ -52,3 +53,16 @@ def test_doctor_warns_for_missing_tools(settings):
     assert tool_checks
     assert all(check.status in {WARNING, "OPTIONAL", PASS} for check in tool_checks)
     assert any(check.status == WARNING for check in tool_checks)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell fixture")
+def test_unreadable_tool_version_is_a_warning(settings, fake_bin):
+    """A present tool without a version banner must not fail doctor."""
+    broken = fake_bin / "httpx"
+    broken.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    broken.chmod(0o755)
+    checks = asyncio.run(run_doctor(settings))
+    httpx_check = next(check for check in checks if check.name == "tool:httpx")
+    assert httpx_check.status == WARNING
+    assert "version detection failed" in httpx_check.compatibility
+    assert not any(check.failed for check in checks)

@@ -88,6 +88,8 @@ is tagged until a live AI analysis and the browser verification pass.
 
 ### Fixed
 
+- `reconx doctor` no longer fails on an optional external tool whose version cannot be
+  read. Tool problems are warnings; only required component failures exit non-zero.
 - The setup wizard now tells the user when OpenRouter rejects the API key, offers one retry
   with a different key, and otherwise continues without AI instead of looping in setup.
 - `reconx ai mode manual` warns when the saved model is still `openrouter/free`.

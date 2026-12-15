@@ -185,10 +185,10 @@ async def run_doctor(settings: Settings) -> list[Check]:
     for name, info in infos.items():
         spec = registry.spec_for(name)
         missing = not info.available
+        # External tools are optional: a missing, outdated, unsupported or
+        # unreadable tool is a warning. Only required checks fail the command.
         if info.compatibility == "compatible":
             status = PASS
-        elif info.compatibility == "unsupported" or (info.available and info.error):
-            status = FAIL
         elif missing and name in {"ffuf", "nuclei"}:
             status = OPTIONAL
         else:

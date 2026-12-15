@@ -74,7 +74,7 @@ This file states exactly what exists, what was tested, and what was not verified
 | AI scope-safe options and one follow-up pass | done | `test_orchestrator.py` |
 | Free-model discovery, paid-model refusal and free alternatives | done | `test_free_models.py`, `test_model_validation.py`, public model list check |
 | Dashboard AI panel (evidence, expected outcome, grounding) | done, checked in Chromium | stored analysis display test; 0 console errors; no live model response |
-| Test suite | 292 passed, 0 failed, 1 skipped (293 collected) | `pytest` (live test skipped without `RECONX_LIVE_TOOLS=1`) |
+| Test suite | 293 passed, 0 failed, 1 skipped (294 collected) | `pytest` (live test skipped without `RECONX_LIVE_TOOLS=1`) |
 | Live local-lab integration | passed | `RECONX_LIVE_TOOLS=1 pytest tests/integration/test_real_latest_tools.py` |
 | Lint and format | clean | `ruff check .`, `ruff format --check .` (132 files) |
 | Repository security guard | clean | `python tools/ci_security.py` on 167 files |

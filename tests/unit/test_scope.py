@@ -12,6 +12,7 @@ def test_extract_host_forms():
     assert extract_host("EXAMPLE.com.") == "example.com"
     assert extract_host("10.0.0.5") == "10.0.0.5"
     assert extract_host("") == ""
+    assert extract_host("http://[127.0.0.1]/") == ""
 
 
 def test_deny_by_default():
@@ -77,6 +78,18 @@ def test_unsupported_scheme_rejected():
     scope = Scope.from_rules(["example.com"])
     with pytest.raises(ScopeError):
         scope.check_target("file:///etc/passwd")
+    with pytest.raises(ScopeError):
+        scope.check_target("http://[127.0.0.1]/")
+
+
+def test_check_target_can_skip_dns_check(monkeypatch):
+    scope = Scope.from_rules(["example.com"])
+
+    def fail(host):
+        raise AssertionError("DNS check should be skipped")
+
+    monkeypatch.setattr(scope, "check_resolved", fail)
+    assert scope.check_target("example.com", dns_check=False) == "example.com"
 
 
 def test_scope_roundtrip():

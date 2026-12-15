@@ -261,7 +261,7 @@ def scan_target(
     settings = _settings(config)
     _ensure_database(settings)
     try:
-        scope = Scope.from_rules([target], [*exclude], allow_private=allow_private or None)
+        scope = Scope.from_rules([target], [*exclude], allow_private=allow_private)
         host = scope.check_target(target)
     except ScopeError as exc:
         console.print(f"[red]Scope error:[/red] {exc}")
@@ -863,10 +863,8 @@ def scan_init(
         includes = [*includes, *file_includes]
         excludes = [*excludes, *file_excludes]
     try:
-        scope = Scope.from_rules(includes, excludes, allow_private=allow_private or None)
-        host = scope.check_target(target)
-        if no_dns_check:
-            host = target
+        scope = Scope.from_rules(includes, excludes, allow_private=allow_private)
+        host = scope.check_target(target, dns_check=not no_dns_check)
     except ScopeError as exc:
         console.print(f"[red]Scope error:[/red] {exc}")
         raise typer.Exit(2) from exc
@@ -934,7 +932,7 @@ def scan_run(
     settings = _settings(config)
     _ensure_database(settings)
     try:
-        scope = Scope.from_rules([target], allow_private=allow_private or None)
+        scope = Scope.from_rules([target], allow_private=allow_private)
         host = scope.check_target(target)
     except ScopeError as exc:
         console.print(f"[red]Scope error:[/red] {exc}")

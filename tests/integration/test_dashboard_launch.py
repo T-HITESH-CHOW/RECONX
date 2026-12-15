@@ -71,6 +71,34 @@ def test_launch_does_not_reuse_a_server_for_another_database(monkeypatch):
     assert spawned and "--no-browser" in spawned[0]
 
 
+def test_launch_passes_the_database_to_the_child(monkeypatch):
+    captured: dict = {}
+    clock = {"t": 0.0}
+
+    def next_time() -> float:
+        clock["t"] += 20.0
+        return clock["t"]
+
+    monkeypatch.setattr(launch, "health", lambda port: None)
+    monkeypatch.setattr(launch, "free_port", lambda port: 8765)
+    monkeypatch.setattr(launch.time, "monotonic", next_time)
+    monkeypatch.setattr(launch.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        launch.subprocess,
+        "Popen",
+        lambda command, **kw: captured.update(kw) or FakeProcess(command),
+    )
+
+    launch.launch(
+        "scan_custom",
+        port=8765,
+        open_browser=False,
+        database_url="sqlite:////tmp/custom/reconx.db",
+    )
+
+    assert captured["env"]["RECONX_DATABASE_URL"] == "sqlite:////tmp/custom/reconx.db"
+
+
 def test_launch_starts_a_child_and_skips_the_browser(monkeypatch):
     opened: list[str] = []
     spawned: list[list[str]] = []

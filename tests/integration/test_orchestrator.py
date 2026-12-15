@@ -264,7 +264,9 @@ def test_proposal_options_cannot_widen_scope(settings):
             "depth": 2,
         },
     }
+    orchestrator._binary_names["httpx"] = "httpx-toolkit"  # noqa: SLF001
     ctx = orchestrator._context_for_proposal(approval, proposal, scope)  # noqa: SLF001
+    assert ctx.binary == "httpx-toolkit"
     assert ctx.options["targets"] == ["http://www.example.com"]
     assert "wordlist" not in ctx.options
     assert "url" not in ctx.options

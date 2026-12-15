@@ -8,6 +8,7 @@ endpoint before reporting the URL.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -80,10 +81,17 @@ def launch(
             log_dir.mkdir(parents=True, exist_ok=True)
             log_path = log_dir / "dashboard.log"
         log_file = open(log_path, "ab") if log_path else subprocess.DEVNULL  # noqa: SIM115
+        env = None
+        if database_url:
+            # The detached child must read the same database as this process,
+            # including when --config selected a non-default workspace.
+            env = os.environ.copy()
+            env["RECONX_DATABASE_URL"] = database_url
         subprocess.Popen(  # noqa: S603 - argv list, no shell
             command,
             stdout=log_file,
             stderr=subprocess.STDOUT,
+            env=env,
             start_new_session=True,
             close_fds=True,
         )

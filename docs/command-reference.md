@@ -89,8 +89,8 @@ reconx approvals reject <approval-id>
 
 `ffuf` and `nuclei` are disabled by default and always need an approval. Enable them in
 `config/tools.yaml` first; for `ffuf`, set `options.wordlist` as well. When a scan hits
-an approval, it stops. Approve it and run `scan start` again. A failed tool creates a
-pending retry approval.
+an approval, the scan ends as `awaiting_approval`. Approve it and run
+`reconx scans start <scan-id>` again. A failed tool creates a pending retry approval.
 
 ## Graphs
 

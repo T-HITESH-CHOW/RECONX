@@ -994,6 +994,7 @@ class Orchestrator:
             work_dir=self.scan_dir / f"ai-{tool}-{approval.id[-6:]}",
             timeout=self.registry.timeout_override(tool) or self.settings.execution.default_timeout,
             options=options,
+            binary=self._binary_names.get(tool),
         )
 
     # ---------------------------------------------------------------- approvals
@@ -1105,6 +1106,9 @@ def retry_execution(settings: Settings, scan_id: str, execution_id: str) -> Tool
             )
         scope = Scope.from_dict(json.loads(scan.scope_json or "{}"))
         adapter = orchestrator.registry.adapter(execution.adapter)
+        info = await orchestrator.registry.probe(execution.adapter)
+        if info.binary:
+            orchestrator._binary_names[execution.adapter] = Path(info.binary).name  # noqa: SLF001
         ctx = orchestrator._context(scan, scope, execution.adapter)  # noqa: SLF001
         node_id = orchestrator._node_id(execution.adapter)  # noqa: SLF001
         report = await orchestrator._execute(adapter, ctx, node_id)  # noqa: SLF001

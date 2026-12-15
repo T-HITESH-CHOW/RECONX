@@ -53,7 +53,10 @@ def extract_host(value: str) -> str:
     if not candidate:
         return ""
     if "://" in candidate:
-        candidate = urlsplit(candidate).hostname or ""
+        try:
+            candidate = urlsplit(candidate).hostname or ""
+        except ValueError:
+            return ""
     else:
         candidate = candidate.split("/", 1)[0]
         if candidate.count(":") == 1 and not candidate.startswith("["):
@@ -221,7 +224,7 @@ class Scope:
             resolved.append(str(address))
         return resolved
 
-    def check_target(self, value: str) -> str:
+    def check_target(self, value: str, *, dns_check: bool = True) -> str:
         """Validate an operator-supplied target. Returns the normalized host."""
         raw = value.strip()
         if not raw:
@@ -229,7 +232,10 @@ class Scope:
         if any(ch.isspace() for ch in raw):
             raise ScopeError("Target must not contain whitespace")
         if "://" in raw:
-            scheme = urlsplit(raw).scheme.lower()
+            try:
+                scheme = urlsplit(raw).scheme.lower()
+            except ValueError as exc:
+                raise ScopeError(f"Invalid target URL: {raw}") from exc
             if scheme not in {"http", "https"}:
                 raise ScopeError(f"Unsupported scheme: {scheme}")
         host = extract_host(raw)
@@ -245,5 +251,6 @@ class Scope:
             return str(net)
         if not self.allows_host(host):
             raise ScopeError(f"Target is out of scope: {host}")
-        self.check_resolved(host)
+        if dns_check:
+            self.check_resolved(host)
         return host

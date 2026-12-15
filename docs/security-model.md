@@ -27,7 +27,7 @@ itself contains private ranges:
 
 Checks happen:
 
-1. before a tool runs (`adapter.validate` and `check_target` at `scan init`);
+1. before a tool runs (`adapter.validate` and `check_target` at `scans init`);
 2. on every parsed asset before it is stored;
 3. on the target of every AI proposal before execution;
 4. on redirect-like results (final URLs from tools are validated as assets).

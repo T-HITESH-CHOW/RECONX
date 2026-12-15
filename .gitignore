@@ -29,6 +29,10 @@ logs/
 tmp/
 reconic_output/
 
+# Local tool state and logs
+.freebuff/
+*.log
+
 # Editors / OS
 .idea/
 .vscode/

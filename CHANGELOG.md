@@ -85,6 +85,11 @@ is tagged until a live AI analysis and the browser verification pass.
   and `docs/scope-and-safety.md`.
 - Updated README, command reference, architecture, configuration, compatibility and project
   status to match the current CLI, TUI, first-run wizard and free-model system.
+- Added `docs/diagrams.md` with architecture, reconnaissance pipeline and AI approval
+  workflow diagrams; added `docs/screenshot-checklist.md` and
+  `examples/sanitized-report.md` for public presentation.
+- Corrected the licence file to the standard MIT text so GitHub detects the declared MIT
+  licence, and refreshed GitHub topics.
 
 ### Fixed
 
@@ -93,6 +98,14 @@ is tagged until a live AI analysis and the browser verification pass.
 - The setup wizard now tells the user when OpenRouter rejects the API key, offers one retry
   with a different key, and otherwise continues without AI instead of looping in setup.
 - `reconx ai mode manual` warns when the saved model is still `openrouter/free`.
+- CLI scan creation now requires `--allow-private` for private and reserved targets; the
+  previous `allow_private or None` default let auto-detection accept them.
+- Scope target parsing no longer crashes on malformed bracketed URLs; invalid URLs return a
+  clear scope error instead of a traceback.
+- `reconx scans init --no-dns-check` now skips only the DNS lookup and still validates the
+  target syntax and scope.
+- Approved AI proposals and retries now use the selected binary override consistently, and
+  detached dashboards inherit `RECONX_DATABASE_URL` from the launching process.
 
 ## [0.3.0] — 2026-12-13
 

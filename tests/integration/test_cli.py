@@ -63,6 +63,15 @@ def test_scan_command_requires_confirmation(cli_env):
     assert "Authorization" in result.stdout
 
 
+def test_private_target_requires_allow_private(cli_env):
+    init = runner.invoke(app, ["scans", "init", "127.0.0.1", "--yes"])
+    assert init.exit_code == 2
+    assert "Private" in init.stdout
+    scan = runner.invoke(app, ["scan", "http://127.0.0.1:19001", "--yes"])
+    assert scan.exit_code == 2
+    assert "Private" in scan.stdout
+
+
 def test_scan_init_list_and_graph(cli_env):
     result = runner.invoke(
         app, ["scans", "init", "example.com", "--yes", "--no-dns-check", "--note", "ticket-9"]

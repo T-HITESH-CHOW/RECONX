@@ -18,9 +18,10 @@ python run.py doctor
 ruff check .
 ruff format --check .
 pytest -q
+python tools/ci_security.py
 ```
 
-All three must pass. The suite runs without network access, without real security tools
+All four must pass. The suite runs without network access, without real security tools
 and without paid API calls. If your change needs a new external behaviour, add a fake
 binary or a saved fixture; do not add a test that depends on the internet.
 

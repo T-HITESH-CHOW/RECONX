@@ -195,7 +195,8 @@ def _validate_choice(
     entries: list[dict],
     *,
     ask: bool,
-) -> bool:
+) -> tuple[bool, bool]:
+    """Validate one model. Return (ok, key_rejected)."""
     if model.id != FREE_ROUTER_ID:
         current = model_by_id(entries, model.id)
         if current is None or not current.free:
@@ -203,26 +204,49 @@ def _validate_choice(
                 "[red]The selected model is no longer free or available. "
                 "Refresh the catalogue and select again.[/red]"
             )
-            return False
+            return False, False
     if ask:
         try:
             should_test = typer.confirm("Test this model before saving?", default=True)
         except (KeyboardInterrupt, EOFError, typer.Abort):
-            return False
+            return False, False
         if not should_test:
             console.print("[yellow]The model was not tested; nothing was saved.[/yellow]")
-            return False
+            return False, False
     try:
         with console.status(f"Testing {model.id} ..."):
             result = client.validate_model(model.id, entries=entries)
     except AIError as exc:
         console.print(f"[red]Model test failed:[/red] {exc}")
-        return False
+        return False, "key was rejected" in str(exc).lower()
     console.print(
         f"[green]Model test passed.[/green] {result['model']} · "
         f"{result.get('latency_ms', '?')} ms · structured response accepted"
     )
-    return True
+    return True, False
+
+
+def _key_retry_or_disable(
+    existing: AISettings,
+    env_path: Path,
+    *,
+    first_run: bool,
+    retries_left: int,
+) -> bool:
+    console.print(
+        "[red]OpenRouter rejected the API key.[/red] Check the key at https://openrouter.ai/keys"
+    )
+    if retries_left <= 0:
+        return _disable_ai(
+            env_path, skip_note="The API key was rejected again. Continuing without AI."
+        )
+    try:
+        retry = typer.confirm("Try a different API key? (No = continue without AI)", default=True)
+    except (KeyboardInterrupt, EOFError, typer.Abort):
+        retry = False
+    if not retry:
+        return _disable_ai(env_path, skip_note="Continuing without AI.")
+    return _configure_ai(existing, env_path, first_run=first_run, retries_left=retries_left - 1)
 
 
 def _ask_ai_choice(existing: AISettings, *, first_run: bool) -> bool:
@@ -242,6 +266,7 @@ def _configure_ai(
     env_path: Path,
     *,
     first_run: bool,
+    retries_left: int = 1,
 ) -> bool:
     choice = _ask_ai_choice(existing, first_run=first_run)
     if not choice:
@@ -285,21 +310,35 @@ def _configure_ai(
     if mode_choice == "1":
         # Try the best candidates in order. Every candidate must pass the same
         # structured-response check that scan analysis needs.
+        key_rejected = False
         for candidate in models[:MAX_AUTO_CANDIDATES]:
             console.print(f"Trying {candidate.name} ...")
-            if _validate_choice(client, candidate, entries, ask=False):
+            ok, rejected = _validate_choice(client, candidate, entries, ask=False)
+            key_rejected = key_rejected or rejected
+            if ok:
                 selected = candidate
                 break
         if selected is None:
             console.print("[yellow]Automatic selection found no working free model.[/yellow]")
+            if key_rejected:
+                return _key_retry_or_disable(
+                    existing, env_path, first_run=first_run, retries_left=retries_left
+                )
             selected = _select_manual(models)
             selection_mode = "router" if selected and selected.id == FREE_ROUTER_ID else "manual"
             if selected is None:
                 return _disable_ai(env_path, skip_note="AI selection cancelled.")
             refreshed = _catalogue()
-            if refreshed is None or not _validate_choice(client, selected, refreshed, ask=True):
-                return _disable_ai(env_path, skip_note="The selected model was not saved.")
+            if refreshed is None:
+                return _disable_ai(env_path, skip_note="Could not revalidate free pricing.")
             entries = refreshed
+            ok, rejected = _validate_choice(client, selected, entries, ask=True)
+            if not ok:
+                if rejected:
+                    return _key_retry_or_disable(
+                        existing, env_path, first_run=first_run, retries_left=retries_left
+                    )
+                return _disable_ai(env_path, skip_note="The selected model was not saved.")
     elif mode_choice == "2":
         selected = _select_manual(models)
         selection_mode = "router" if selected and selected.id == FREE_ROUTER_ID else "manual"
@@ -310,7 +349,12 @@ def _configure_ai(
         if refreshed is None:
             return _disable_ai(env_path, skip_note="Could not revalidate free pricing.")
         entries = refreshed
-        if not _validate_choice(client, selected, entries, ask=True):
+        ok, rejected = _validate_choice(client, selected, entries, ask=True)
+        if not ok:
+            if rejected:
+                return _key_retry_or_disable(
+                    existing, env_path, first_run=first_run, retries_left=retries_left
+                )
             return _disable_ai(env_path, skip_note="The selected model was not saved.")
     else:
         console.print("[red]Invalid selection.[/red]")

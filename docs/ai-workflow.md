@@ -229,8 +229,8 @@ No `OPENROUTER_API_KEY` is present in this environment. `.env` contains only
 - Invalid key: a real request with a dummy invalid key reached OpenRouter and the client
   reported `the API key was rejected` without printing the key.
 - Public catalogue: the live endpoint returned eligible zero-price text models on
-  14 Dec 2026 through `reconx ai models`; image, music, audio, video and embedding entries
-  were excluded.
+  14 and 15 Dec 2026 through `reconx ai models`; image, music, audio, video and embedding
+  entries were excluded. The catalogue can change between requests.
 - First launch: a real pseudo-terminal run of `reconx` showed the welcome, accepted `2`
   (no AI), wrote `AI_ENABLED=false` and `AI_SETUP_COMPLETED=true` with mode `0600`, and
   opened the TUI. A second launch skipped the wizard and opened the TUI directly.

@@ -170,6 +170,9 @@ The AI operator is optional and off by default. Core reconnaissance works withou
 
 ### Free model discovery and selection
 
+User guide: [docs/ai-operator.md](docs/ai-operator.md). Internals and error table:
+[docs/ai-workflow.md](docs/ai-workflow.md).
+
 RECONX reads `GET https://openrouter.ai/api/v1/models` and does not trust the `:free`
 suffix. A model enters the menu only when:
 
@@ -239,7 +242,7 @@ that is currently free.
 reconx ai status                    # current mode, model and key state (never the key)
 reconx ai models [--limit N]        # live eligible free models and the ranking
 reconx ai refresh                   # re-read the catalogue (no model change)
-reconx ai select [--auto|--manual|--router]
+reconx ai select                     # interactive: automatic, manual or router; tests before save
 reconx ai mode auto|manual|router
 reconx ai test [--model ID]         # pricing, availability, auth and structured JSON; exits 1 on failure, 2 without a key
 reconx ai analyze <scan-id>         # one real analysis; executes nothing
@@ -267,7 +270,9 @@ reconx setup                        # full setup, including AI and tools
 ## Supported tools and integration status
 
 Latest stable versions were checked on 2026-12-14. The full matrix, policy and evidence
-are in [docs/compatibility.md](docs/compatibility.md).
+are in [docs/compatibility.md](docs/compatibility.md). The user guide is
+[docs/scanner-tools.md](docs/scanner-tools.md) and installation steps are in
+[docs/tool-installation.md](docs/tool-installation.md).
 
 | Tool | Purpose | Approval | Installed / latest stable | Status |
 | --- | --- | --- | --- | --- |
@@ -553,6 +558,8 @@ The layout is tested at 80×24, 100×30, 120×40 and 160×50. Tool names have a 
 column width; the inspector hides below 110 columns and the navigation wraps instead of
 clipping. Backgrounds are opaque and set in CSS. No value is simulated.
 
+Full key reference and section guide: [docs/tui-guide.md](docs/tui-guide.md).
+
 ## Scan workflow
 
 ```mermaid
@@ -615,7 +622,8 @@ confirmed vulnerability.
   CI.
 
 RECONX does not verify that you have permission. That responsibility stays with you.
-Read [docs/security-model.md](docs/security-model.md) and [SECURITY.md](SECURITY.md).
+Read [docs/scope-and-safety.md](docs/scope-and-safety.md),
+[docs/security-model.md](docs/security-model.md) and [SECURITY.md](SECURITY.md).
 
 ## Testing and verification
 
@@ -623,10 +631,10 @@ Local environment: Kali GNU/Linux Rolling, Python 3.14.10 in `.venv`.
 
 | Check | Result |
 | --- | --- |
-| `pytest` | **259 passed**, 0 failed, 1 skipped (opt-in live tool test) |
+| `pytest` | **292 passed**, 0 failed, 1 skipped (opt-in live tool test) |
 | `ruff check .` | clean |
-| `ruff format --check .` | clean, 120 files |
-| `python tools/ci_security.py` | clean, 155 files |
+| `ruff format --check .` | clean, 132 files |
+| `python tools/ci_security.py` | clean, 167 files |
 | Tool compatibility | latest stable 2.17.0/1.3.1/1.13.1/1.9.0/3.2.2/2.3.0/3.11.1 verified; waymore 8.9 detection failed |
 | Live local lab | httpx, katana and gowitness completed; endpoints and screenshot persisted |
 | CI workflow | GitHub Actions: security + tests on Python 3.12, 3.13 and 3.14 |
@@ -678,8 +686,8 @@ macOS, and PostgreSQL migrations. See [docs/PROJECT_STATUS.md](docs/PROJECT_STAT
   ignores the citation format is removed, even when the prose may be useful.
 - Adapter tests use fixture binaries and documented output shapes. New releases of a
   tool can change output and break a parser.
-- `gowitness` needs Chrome or Chromium. Without it, the stage is skipped with a reason. The
-  screenshot path itself was not exercised in this validation.
+- `gowitness` needs Chrome or Chromium. Without it, the stage is skipped with a reason.
+  A real screenshot was verified with gowitness 3.2.2 and Chromium 156.
 - `nuclei` templates download on first use and may need network access.
 - `ffuf` needs a wordlist and is disabled by default.
 - Only SQLite was exercised. The database layer accepts other URLs, but migrations were
@@ -755,5 +763,3 @@ code. Their licenses still apply:
 - [ffuf](https://github.com/ffuf/ffuf) is MIT licensed.
 - [gowitness](https://github.com/sensepost/gowitness) is GPL-3.0.
 - [waymore](https://github.com/xnl-h4ck3r/waymore) is MIT licensed.
-- [Three.js](https://threejs.org/) is MIT licensed; the vendored build keeps its
-  license header.

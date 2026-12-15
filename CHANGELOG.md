@@ -79,6 +79,19 @@ is tagged until a live AI analysis and the browser verification pass.
 - `graph3d.js`, the vendored Three.js build, the orbital physics and the WebGL fallback.
 - `docs/graph-3d.md`; replaced by `docs/pipeline.md`.
 
+### Documentation
+
+- Added user manuals: `docs/ai-operator.md`, `docs/scanner-tools.md`, `docs/tui-guide.md`
+  and `docs/scope-and-safety.md`.
+- Updated README, command reference, architecture, configuration, compatibility and project
+  status to match the current CLI, TUI, first-run wizard and free-model system.
+
+### Fixed
+
+- The setup wizard now tells the user when OpenRouter rejects the API key, offers one retry
+  with a different key, and otherwise continues without AI instead of looping in setup.
+- `reconx ai mode manual` warns when the saved model is still `openrouter/free`.
+
 ## [0.3.0] — 2026-12-13
 
 AI operator validation pass and orbital graph redesign.

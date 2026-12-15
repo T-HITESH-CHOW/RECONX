@@ -121,9 +121,9 @@ reconx tools list        # known tools, version, latest stable, path, compatibil
 reconx tools check       # installed/latest versions, compatibility and install guidance
 
 reconx ai status         # mode, model and key state; the key is only shown as set or not set
-reconx ai models         # live eligible free models, prices, capabilities and ranking
-reconx ai refresh        # re-read the catalogue without changing the model
-reconx ai select         # automatic, manual or router selection; test before saving
+reconx ai models [--limit N]  # live eligible free models, prices, capabilities and ranking
+reconx ai refresh             # re-read the catalogue without changing the model
+reconx ai select              # interactive: automatic, manual or router; tests before saving
 reconx ai mode auto|manual|router
 reconx ai test [--model ID]  # pricing, availability, auth and structured JSON
 reconx ai analyze <id>   # one real analysis of stored evidence; executes nothing
@@ -165,13 +165,17 @@ reconx integrations export <scan-id>
 
 ## Terminal interface keys
 
-Five tabs: Scans, Execution, Surface, Timeline, Approvals.
+Nine sections: `1` Overview, `2` Pipeline, `3` Surface, `4` Results, `5` History,
+`6` Approvals, `7` Activity, `8` Reports, `9` Settings. See [tui-guide.md](tui-guide.md).
 
 | Key | Action |
 | --- | --- |
-| `r` | refresh |
+| `1`–`9` | open a section |
+| `r` | refresh from the database |
 | `s` | start the selected scan |
 | `p` / `u` / `x` | pause / resume / cancel |
 | `a` / `d` | approve / reject the selected approval |
-| `Enter` | select a row (scan or graph node) |
+| `o` | open the selected report |
 | `q` | quit |
+
+Use the arrow keys to move the cursor in a table or tree.

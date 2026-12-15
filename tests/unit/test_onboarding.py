@@ -8,7 +8,7 @@ from reconx.ai.onboarding import (
     first_run_needed,
     key_is_plausible,
 )
-from reconx.ai.provider import OpenRouterClient
+from reconx.ai.provider import AIError, OpenRouterClient
 from reconx.config.settings import Settings
 
 GOOD_KEY = "sk-or-v1-" + "a" * 24
@@ -183,6 +183,52 @@ def test_invalid_key_skips_ai(monkeypatch, tmp_path):
     monkeypatch.setattr("typer.prompt", lambda *a, **k: next(answers))
     assert configure_ai(env, first_run=True) is True
     assert "AI_ENABLED=false" in env.read_text(encoding="utf-8")
+
+
+def test_rejected_key_offers_continue_without_ai(monkeypatch, tmp_path):
+    env = tmp_path / ".env"
+    entries = [free_entry()]
+    prompts = iter(["1", GOOD_KEY, "1"])
+    monkeypatch.setattr("typer.confirm", lambda *a, **k: False)
+    monkeypatch.setattr("typer.prompt", lambda *a, **k: next(prompts))
+    monkeypatch.setattr("reconx.ai.onboarding._catalogue", lambda: entries)
+
+    def reject(self, model_id, entries=None):
+        raise AIError(
+            "model validation failed: the API key was rejected. Check OPENROUTER_API_KEY."
+        )
+
+    monkeypatch.setattr(OpenRouterClient, "validate_model", reject)
+    assert configure_ai(env, first_run=True) is True
+    text = env.read_text(encoding="utf-8")
+    assert "AI_ENABLED=false" in text
+    assert "AI_SETUP_COMPLETED=true" in text
+    assert GOOD_KEY not in text
+
+
+def test_rejected_key_can_retry_with_a_new_key(monkeypatch, tmp_path):
+    env = tmp_path / ".env"
+    entries = [free_entry()]
+    new_key = "sk-or-v1-" + "b" * 24
+    prompts = iter(["1", GOOD_KEY, "1", "1", new_key, "1"])
+    monkeypatch.setattr("typer.confirm", lambda *a, **k: True)
+    monkeypatch.setattr("typer.prompt", lambda *a, **k: next(prompts))
+    monkeypatch.setattr("reconx.ai.onboarding._catalogue", lambda: entries)
+
+    def validate(self, model_id, entries=None):
+        if self.settings.api_key != new_key:
+            raise AIError(
+                "model validation failed: the API key was rejected. Check OPENROUTER_API_KEY."
+            )
+        return {"ok": True, "model": model_id, "latency_ms": 1}
+
+    monkeypatch.setattr(OpenRouterClient, "validate_model", validate)
+    assert configure_ai(env, first_run=True) is True
+    text = env.read_text(encoding="utf-8")
+    assert "AI_ENABLED=true" in text
+    assert "OPENROUTER_MODEL=vendor/model" in text
+    assert new_key in text
+    assert GOOD_KEY not in text
 
 
 def test_paid_model_at_revalidation_is_not_saved(monkeypatch, tmp_path):

@@ -1,6 +1,6 @@
 # RECONX project status
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 Version: 0.3.0 (alpha)
 
 This file states exactly what exists, what was tested, and what was not verified.
@@ -15,7 +15,7 @@ This file states exactly what exists, what was tested, and what was not verified
 | Missing external tools | none, but waymore 8.9 prints no version for `--version` |
 | Browser used for UI checks | system Chromium 156.0.8078.129 (headless); latest stable 159.0.8154.58 |
 | Tool compatibility registry | `src/reconx/tools/compatibility.py`; matrix in `docs/compatibility.md` |
-| OpenRouter | no API key was available. The live free catalogue and zero-price filters were checked on 14 Dec 2026; no live analysis succeeded |
+| OpenRouter | no API key was available. The live free catalogue and zero-price filters were checked on 14 and 15 Dec 2026; no live analysis succeeded |
 
 ## Implemented and tested
 
@@ -51,11 +51,12 @@ This file states exactly what exists, what was tested, and what was not verified
 | CLI (setup, doctor, config, db, tools, ai, scans, approvals, graph, reports, integrations, tui) | done | `tests/integration/test_cli.py` |
 | TUI (9 sections, responsive layout, keyboard control, live refresh) | done | `tests/integration/test_tui.py` at 80×24, 100×30, 120×40 and 160×50 |
 | Setup wizard | done | `tests/integration/test_setup.py` |
-| First-run welcome, AI/no-AI paths, persistence | done; real first launch checked in a pseudo-terminal | `tests/integration/test_first_run.py`, `tests/unit/test_onboarding.py` |
-| Live free-model discovery, pricing and capability filters, ranking | done; public catalogue checked on 14 Dec 2026 | `tests/unit/test_free_models.py`, `reconx ai models` |
-| Automatic, manual and router selection; save and revalidation | done; no live key | `tests/unit/test_onboarding.py` |
+| First-run welcome, AI/no-AI paths, persistence | done; real first launch checked in a pseudo-terminal on 15 Dec 2026 | `tests/integration/test_first_run.py`, `tests/unit/test_onboarding.py` |
+| Live free-model discovery, pricing and capability filters, ranking | done; public catalogue checked on 14 and 15 Dec 2026 | `tests/unit/test_free_models.py`, `reconx ai models` |
+| Automatic, manual and router selection; save, revalidation and key-rejection retry | done; no live key | `tests/unit/test_onboarding.py` |
 | Runtime free-model fallback, no paid fallback | done | `tests/unit/test_model_fallback.py`, `tests/unit/test_model_validation.py` |
 | Doctor | done | `tests/integration/test_doctor.py` |
+| User manuals | done | `README.md`, `docs/ai-operator.md`, `docs/scanner-tools.md`, `docs/tui-guide.md`, `docs/scope-and-safety.md` |
 | AI schemas and evidence grounding | done; uncited observations and proposals are removed | `tests/unit/test_ai.py` |
 | OpenRouter client (auth, retry, JSON repair, errors, usage) | done; fake-client tests plus a real rejected-key request | `tests/unit/test_ai.py`, `reconx ai test` with a dummy key |
 | AI connection test (model list, free price, real completion) | done; real completion not possible without a key | `tests/unit/test_ai.py` |
@@ -73,10 +74,10 @@ This file states exactly what exists, what was tested, and what was not verified
 | AI scope-safe options and one follow-up pass | done | `test_orchestrator.py` |
 | Free-model discovery, paid-model refusal and free alternatives | done | `test_free_models.py`, `test_model_validation.py`, public model list check |
 | Dashboard AI panel (evidence, expected outcome, grounding) | done, checked in Chromium | stored analysis display test; 0 console errors; no live model response |
-| Test suite | 290 passed, 0 failed, 1 skipped (291 collected) | `pytest` (live test skipped without `RECONX_LIVE_TOOLS=1`) |
+| Test suite | 292 passed, 0 failed, 1 skipped (293 collected) | `pytest` (live test skipped without `RECONX_LIVE_TOOLS=1`) |
 | Live local-lab integration | passed | `RECONX_LIVE_TOOLS=1 pytest tests/integration/test_real_latest_tools.py` |
-| Lint and format | clean | `ruff check .`, `ruff format --check .` (128 files) |
-| Repository security guard | clean | `python tools/ci_security.py` on 163 files |
+| Lint and format | clean | `ruff check .`, `ruff format --check .` (132 files) |
+| Repository security guard | clean | `python tools/ci_security.py` on 167 files |
 
 ## External tool verification (14 Dec 2026)
 

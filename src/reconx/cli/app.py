@@ -655,6 +655,11 @@ def ai_mode(mode: str = typer.Argument(..., help="auto, manual or router")) -> N
     console.print(f"AI selection mode: {mode}")
     if mode == "router":
         console.print("OpenRouter chooses the model per request; the model can vary.")
+    elif settings.model == FREE_ROUTER_ID:
+        console.print(
+            "[yellow]The saved model is still the openrouter/free router. "
+            "Run: reconx ai select[/yellow]"
+        )
     else:
         console.print(f"Pinned model: {settings.model}")
 

@@ -18,11 +18,13 @@ src/reconx/
   config/       settings.py, paths.py, default.yaml
   scope/        models.py  (Scope + ScopeRules)
   tools/        base.py, specs.py, registry.py, one module per tool
-  ai/           config.py, provider.py, schemas.py, context.py, workflow.py
+  ai/           config.py, credentials.py, models.py, provider.py, schemas.py,
+                context.py, workflow.py, onboarding.py
   processing/   normalize.py, persist.py
   graph/        execution.py, attack_surface.py
   visualization/render.py, timeline.py
   database/     models.py, session.py, repositories.py, migrations/
+  dashboard/    server.py, launch.py, static/ (2D SVG views)
   reporting/    generator.py
   integrations/ burp/, caido/, export.py
   tui/          app.py
